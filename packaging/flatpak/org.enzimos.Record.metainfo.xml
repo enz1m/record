@@ -1,0 +1,23 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>org.enzimos.Record</id>
+  <metadata_license>MIT</metadata_license>
+  <project_license>MIT</project_license>
+  <name>Record</name>
+  <summary>Take photos and record video or voice</summary>
+  <description><p>Take photos, record webcam video and save voice memos. Pause a take or discard it before saving.</p><p>Camera and microphone input starts only on request. Record saves media in Record subfolders of Pictures, Videos and Music. Optional transcription sends a saved voice take to the local enzimOS AI service after confirmation. No network access is required.</p></description>
+  <developer id="io.github.enz1m"><name>enzUI contributors</name></developer>
+  <launchable type="desktop-id">org.enzimos.Record.desktop</launchable>
+  <url type="homepage">https://github.com/enz1m/record</url>
+  <url type="bugtracker">https://github.com/enz1m/record/issues</url>
+  <screenshots>
+    <screenshot type="default"><caption>Voice recorder in light mode</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/light.png</image></screenshot>
+    <screenshot><caption>Voice recorder in dark mode</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/dark.png</image></screenshot>
+    <screenshot><caption>Camera controls with a green accent</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/green.png</image></screenshot>
+    <screenshot><caption>Camera controls with a purple accent</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/purple.png</image></screenshot>
+  </screenshots>
+  <content_rating type="oars-1.1"/>
+  <releases>
+    <release version="0.5.0" date="2026-12-13"><description><p>Take photos, record webcam video and save voice memos. Pause a take or discard it before saving.</p></description></release>
+  </releases>
+</component>

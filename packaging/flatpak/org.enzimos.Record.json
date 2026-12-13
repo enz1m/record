@@ -1,0 +1,58 @@
+{
+  "app-id": "org.enzimos.Record",
+  "branch": "stable",
+  "runtime": "org.freedesktop.Platform",
+  "runtime-version": "25.08",
+  "sdk": "org.freedesktop.Sdk",
+  "sdk-extensions": [
+    "org.freedesktop.Sdk.Extension.rust-stable"
+  ],
+  "command": "enz-record",
+  "finish-args": [
+    "--socket=wayland",
+    "--device=all",
+    "--socket=pulseaudio",
+    "--talk-name=org.enzimos.AI1",
+    "--filesystem=xdg-pictures/Record:create",
+    "--filesystem=xdg-music/Record:create",
+    "--filesystem=xdg-videos/Record:create"
+  ],
+  "build-options": {
+    "append-path": "/usr/lib/sdk/rust-stable/bin"
+  },
+  "modules": [
+    {
+      "name": "record",
+      "buildsystem": "simple",
+      "build-commands": [
+        "cargo build --locked --offline --release --jobs \"${FLATPAK_BUILDER_N_JOBS:-2}\"",
+        "install -Dm755 target/release/enz-record /app/bin/enz-record",
+        "install -Dm644 packaging/flatpak/org.enzimos.Record.desktop /app/share/applications/org.enzimos.Record.desktop",
+        "install -Dm644 packaging/flatpak/org.enzimos.Record.metainfo.xml /app/share/metainfo/org.enzimos.Record.metainfo.xml",
+        "install -Dm644 assets/record.svg /app/share/icons/hicolor/scalable/apps/org.enzimos.Record.svg",
+        "install -Dm644 assets/record.png /app/share/icons/hicolor/512x512/apps/org.enzimos.Record.png",
+        "install -Dm644 LICENSE /app/share/licenses/org.enzimos.Record/LICENSE"
+      ],
+      "sources": [
+        {
+          "type": "git",
+          "url": "https://github.com/enz1m/record.git",
+          "commit": "@ENZIM_SOURCE_COMMIT@",
+          "disable-submodules": true
+        },
+        {
+          "type": "archive",
+          "url": "https://github.com/enz1m/record/releases/download/v0.5.0/record-cargo-vendor-0.5.0.tar.xz",
+          "sha256": "dc4fe70abaabe5add3497d14fc5b64031cb4860683a7ba18f93011963299ce22",
+          "strip-components": 1
+        },
+        {
+          "type": "file",
+          "url": "https://raw.githubusercontent.com/enz1m/enzim-winit/405e1caca89357f6da20eafe7ed8abc686567092/wayland-protocols/xdg-session-management-v1.xml",
+          "sha256": "3674591ca8e68f76297c535e8edd6783d84b59086c38ebe08ff5ff1f2dec5bae",
+          "dest": "vendor/winit-0.30.13/wayland-protocols"
+        }
+      ]
+    }
+  ]
+}

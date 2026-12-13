@@ -1,0 +1,621 @@
+use crate::{
+    model::*,
+    pipeline::Input,
+    session::{Control, Session},
+    take,
+};
+use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_widgets::{single_instance::SingleInstance, title_bar_gesture::WindowCommand};
+use iced::{
+    Size, Subscription, Task,
+    keyboard::{Key, key::Named},
+    window,
+};
+use std::path::PathBuf;
+pub const MIN: Size = Size::new(320., 342.);
+pub fn size(mode: Mode) -> Size {
+    if mode.camera() {
+        Size::new(576., 432.)
+    } else {
+        Size::new(384., 548.)
+    }
+}
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Sheet {
+    #[default]
+    Main,
+    Settings,
+    Recent,
+    Transcript,
+    Help,
+    Confirm,
+}
+#[derive(Clone, Debug)]
+pub enum Msg {
+    Capture(u64),
+    #[cfg(test)]
+    Tick,
+    Resize(Size),
+    Close,
+    Window(WindowCommand),
+    Activate,
+    Theme(Box<ThemeEvent>),
+    Menu,
+    Dismiss,
+    Activity,
+    Idle,
+    Fullscreen,
+    Reduce,
+    Key(Key, bool),
+    Mode(usize),
+    Primary,
+    Pause,
+    Cancel,
+    Discard,
+    Keep,
+    Back,
+    Sheet(Sheet),
+    Photo(Photo),
+    Resolution(Resolution),
+    Video(Video),
+    Audio(Audio),
+    Device(Device),
+    Camera(u8),
+    Blur,
+    Mic,
+    Open(usize),
+    Reveal,
+    Recovery,
+    OpenFailed,
+    ShowTranscript(usize),
+    Transcribe,
+    CopyTranscript,
+    Speech(u64, crate::speech::Reply),
+}
+pub(crate) fn focus(id: &'static str) -> Task<Msg> {
+    iced::advanced::widget::operate(enzui_core::focus::focus_and_reveal_id(
+        iced::advanced::widget::Id::new(id),
+    ))
+}
+pub struct Record {
+    desktop: SingleInstance,
+    pub themes: ThemeIntegration,
+    path: Option<PathBuf>,
+    session: Option<Session>,
+    arming: bool,
+    pub mode: Mode,
+    pub window: Size,
+    pub sheet: Sheet,
+    pub prefs: Prefs,
+    pub mic: bool,
+    pub snapshot: Snapshot,
+    pub recent: Vec<Take>,
+    pub(crate) speech: crate::speech::Speech,
+    pub menu: bool,
+    pub chrome: bool,
+    pub fullscreen: bool,
+    pub reduced: bool,
+    pub notice: Option<&'static str>,
+    pub quitting: bool,
+    #[cfg(test)]
+    pub substitute: Option<(Input, PathBuf)>,
+}
+impl Record {
+    pub fn new(
+        desktop: SingleInstance,
+        dark: Option<bool>,
+        reduced: bool,
+        mode: Mode,
+    ) -> (Self, Task<Msg>) {
+        let (mut themes, task) = ThemeIntegration::boot();
+        if let Some(dark) = dark {
+            themes.set_mode_override(Some(if dark {
+                enzui_theme::EnzThemeMode::Dark
+            } else {
+                enzui_theme::EnzThemeMode::Light
+            }));
+        }
+        let path = if cfg!(test) {
+            None
+        } else {
+            dirs::state_dir()
+                .or_else(dirs::data_local_dir)
+                .map(|d| d.join("enz-record/settings.json"))
+        };
+        let prefs = path
+            .as_deref()
+            .and_then(Prefs::read)
+            .unwrap_or_default()
+            .for_runtime(sandboxed());
+        (
+            Self {
+                desktop,
+                themes,
+                path,
+                session: None,
+                arming: false,
+                mode,
+                window: size(mode),
+                sheet: Sheet::Main,
+                prefs,
+                mic: false,
+                snapshot: Snapshot::default(),
+                recent: Vec::new(),
+                speech: Default::default(),
+                menu: false,
+                chrome: true,
+                fullscreen: false,
+                reduced,
+                notice: None,
+                quitting: false,
+                #[cfg(test)]
+                substitute: None,
+            },
+            task.map(|e| Msg::Theme(Box::new(e))),
+        )
+    }
+    pub fn theme(&self) -> iced::Theme {
+        self.themes.iced_theme()
+    }
+    pub fn reduce(&self) -> bool {
+        self.reduced || self.themes.theme().motion.reduced_motion
+    }
+    pub fn phase(&self) -> Phase {
+        self.snapshot.phase
+    }
+    pub fn overlay(&self) -> bool {
+        self.mode.camera() && self.sheet == Sheet::Main && self.snapshot.image.is_some()
+    }
+    pub fn shown(&self) -> bool {
+        self.chrome || !self.overlay() || self.menu || self.reduce() || self.phase().terminal()
+    }
+    pub fn subscription(&self) -> Subscription<Msg> {
+        Subscription::batch([
+            self.themes.subscription().map(|e| Msg::Theme(Box::new(e))),
+            self.desktop.subscription(|_| Msg::Activate),
+            iced::event::listen_with(events),
+            self.session
+                .as_ref()
+                .map_or_else(Subscription::none, |s| s.events().subscription()),
+        ])
+    }
+    fn start(&mut self) {
+        self.speech.clear();
+        let plan = Plan {
+            mode: self.mode,
+            prefs: self.prefs,
+            video_mic: self.mic,
+        };
+        #[cfg(test)]
+        let sub = self.substitute.clone();
+        #[cfg(not(test))]
+        let sub: Option<(Input, PathBuf)> = None;
+        let inputs = sub.map_or_else(
+            || take::directory(self.mode).map(|d| (Input::Device, d)),
+            Ok,
+        );
+        self.snapshot = Snapshot::default();
+        self.notice = None;
+        match inputs.and_then(|(input, dir)| Session::start(plan, input, dir)) {
+            Ok(s) => {
+                s.visible(self.window.width > 0. && self.window.height > 0.);
+                self.session = Some(s);
+                self.snapshot.phase = Phase::Opening
+            }
+            Err(e) => {
+                self.snapshot.problem = Some(e);
+                self.snapshot.phase = Phase::Error
+            }
+        }
+    }
+    fn stop(&mut self) {
+        self.speech.clear();
+        self.arming = false;
+        if let Some(session) = self.session.take() {
+            session.cancel()
+        }
+        self.snapshot = Snapshot::default();
+        self.chrome = true;
+        self.notice = None;
+        self.mic = false;
+    }
+    fn signal(&mut self, c: Control) -> bool {
+        if !self.session.as_ref().is_some_and(|s| s.send(c)) {
+            self.notice = Some("Wait for the current action, then retry.");
+            return false;
+        }
+        match c {
+            Control::Shutter { .. } => {
+                self.arming = true;
+                self.snapshot.phase = Phase::Opening;
+            }
+            Control::Save => {
+                self.sheet = Sheet::Main;
+                self.snapshot.phase = Phase::Saving;
+            }
+            _ => {}
+        }
+        true
+    }
+    fn poll(&mut self) -> Task<Msg> {
+        if let Some(s) = &self.session {
+            // Stale snapshots cannot reopen transport or change the shutter's Mic choice.
+            let saving = self.phase() == Phase::Saving;
+            s.read(&mut self.snapshot);
+            if saving && self.snapshot.phase.active() {
+                self.snapshot.phase = Phase::Saving;
+            } else if self.snapshot.phase == Phase::Preview
+                && (self.arming || self.snapshot.blurred != self.prefs.blur)
+            {
+                self.snapshot.phase = Phase::Opening;
+            } else if self.snapshot.phase != Phase::Opening {
+                self.arming = false;
+            }
+            if self.phase().terminal() {
+                self.session.take();
+                self.chrome = true;
+                self.sheet = Sheet::Main;
+                self.mic = false;
+                if let Some(t) = &self.snapshot.saved {
+                    self.recent.insert(0, t.clone());
+                    self.recent.truncate(8);
+                    if self.quitting {
+                        return iced::exit();
+                    }
+                    if t.voice.is_some() {
+                        return self.probe_speech();
+                    }
+                }
+                self.quitting = false;
+            }
+        }
+        Task::none()
+    }
+    fn confirm(&mut self, exit: bool) -> Task<Msg> {
+        // Also pause a queued resume that has not reached the UI yet.
+        if self.sheet != Sheet::Confirm && !self.signal(Control::Pause) {
+            return Task::none();
+        }
+        self.quitting = exit;
+        if let Some(session) = &self.session {
+            session.visible(false);
+        }
+        self.sheet = Sheet::Confirm;
+        self.chrome = true;
+        focus("keep")
+    }
+    fn open(&self, path: Option<PathBuf>) -> Task<Msg> {
+        let Some(path) = path.filter(|p| {
+            p.is_absolute() && std::fs::symlink_metadata(p).is_ok_and(|m| m.is_dir() || m.is_file())
+        }) else {
+            return Task::done(Msg::OpenFailed);
+        };
+        if cfg!(test) {
+            return Task::none();
+        }
+        Task::perform(
+            async move {
+                let (tx, rx) = iced::futures::channel::oneshot::channel();
+                let _ = std::thread::Builder::new()
+                    .name("record-open".into())
+                    .spawn(move || {
+                        let ok = std::process::Command::new("/usr/bin/xdg-open")
+                            .arg(path)
+                            .status()
+                            .is_ok_and(|s| s.success());
+                        let _ = tx.send(ok);
+                    });
+                rx.await.unwrap_or(false)
+            },
+            |ok| if ok { Msg::Activity } else { Msg::OpenFailed },
+        )
+    }
+    fn private_pref(&mut self) {
+        if self
+            .path
+            .as_deref()
+            .is_some_and(|p| self.prefs.save(p).is_err())
+        {
+            self.notice = Some("Settings apply to this session only.")
+        }
+    }
+    fn switch(&mut self, mode: Mode) -> Task<Msg> {
+        if mode == self.mode && self.sheet == Sheet::Main {
+            return Task::none();
+        }
+        let keep_camera = self.phase() == Phase::Preview && mode.camera();
+        let resize =
+            self.window == size(self.mode) && !self.fullscreen && size(mode) != self.window;
+        self.stop();
+        self.sheet = Sheet::Main;
+        self.mode = mode;
+        self.mic = false;
+        if keep_camera {
+            self.start()
+        }
+        if resize {
+            self.window = size(mode);
+            window::latest()
+                .then(move |id| id.map_or_else(Task::none, |id| window::resize(id, size(mode))))
+        } else {
+            Task::none()
+        }
+    }
+    pub fn update(&mut self, msg: Msg) -> Task<Msg> {
+        #[cfg(test)]
+        if matches!(msg, Msg::Tick) {
+            return self.poll();
+        }
+        if let Msg::Speech(id, reply) = msg {
+            self.receive_speech(id, reply);
+            return Task::none();
+        }
+        if !matches!(
+            msg,
+            Msg::Capture(_)
+                | Msg::Theme(_)
+                | Msg::Resize(_)
+                | Msg::Idle
+                | Msg::Activity
+                | Msg::Key(..)
+                | Msg::Menu
+        ) {
+            self.menu = false
+        }
+        let phase = self.phase();
+        let main = self.sheet == Sheet::Main;
+        let changeable = !phase.active() && !phase.busy();
+        let mut persist = false;
+        match msg {
+            Msg::Capture(id) if self.session.as_ref().is_some_and(|s| s.events().id() == id) => {
+                return self.poll();
+            }
+            Msg::Activate => return self.desktop.drain(None).1,
+            Msg::Theme(e) => return self.themes.update(*e).map(|e| Msg::Theme(Box::new(e))),
+            Msg::Resize(size) => {
+                self.window = size;
+                if let Some(s) = &self.session {
+                    s.visible(main && size.width > 0. && size.height > 0.)
+                }
+            }
+            Msg::Activity => self.chrome = true,
+            Msg::Idle if self.overlay() && !self.menu => self.chrome = false,
+            Msg::Menu => {
+                self.menu = !self.menu;
+                self.chrome = true
+            }
+            Msg::Dismiss => self.menu = false,
+            Msg::Window(WindowCommand::Close) | Msg::Close => {
+                if phase.active() {
+                    return self.confirm(true);
+                }
+                if phase == Phase::Saving {
+                    self.quitting = true;
+                    return Task::none();
+                }
+                self.stop();
+                return iced::exit();
+            }
+            Msg::Window(c) => {
+                return window::latest()
+                    .then(move |id| id.map_or_else(Task::none, |id| c.into_task(id)));
+            }
+            Msg::Fullscreen => {
+                self.fullscreen = !self.fullscreen;
+                self.chrome = true;
+                let full = self.fullscreen;
+                return window::latest().then(move |id| {
+                    id.map_or_else(Task::none, |id| {
+                        window::set_mode(
+                            id,
+                            if full {
+                                window::Mode::Fullscreen
+                            } else {
+                                window::Mode::Windowed
+                            },
+                        )
+                    })
+                });
+            }
+            Msg::Key(key, ctrl) => {
+                self.chrome = true;
+                if let Some(next) = self.shortcut(key, ctrl) {
+                    return self.update(next);
+                }
+            }
+            Msg::Mode(i) if changeable && main => {
+                if let Some(mode) = Mode::from_tab(i) {
+                    return self.switch(mode);
+                }
+            }
+            Msg::Primary if main => match phase {
+                Phase::Saved => self.stop(),
+                Phase::Off | Phase::Error => self.start(),
+                Phase::Preview => {
+                    self.signal(Control::Shutter {
+                        microphone: self.mode == Mode::Video && self.mic,
+                    });
+                }
+                Phase::Recording | Phase::Paused => {
+                    self.signal(Control::Save);
+                }
+                _ => {}
+            },
+            Msg::Primary if self.sheet == Sheet::Confirm && phase.active() => {
+                self.signal(Control::Save);
+            }
+            Msg::Pause if phase.active() && main => {
+                self.signal(if phase == Phase::Paused {
+                    Control::Resume
+                } else {
+                    Control::Pause
+                });
+            }
+            Msg::Cancel if main && phase != Phase::Saving => {
+                if phase.active() {
+                    return self.confirm(false);
+                }
+                self.stop()
+            }
+            Msg::Discard if self.sheet == Sheet::Confirm => {
+                self.stop();
+                self.sheet = Sheet::Main;
+                if self.quitting {
+                    return iced::exit();
+                }
+            }
+            Msg::ShowTranscript(index) => return self.show_transcript(index),
+            Msg::Transcribe => return self.run_transcript(),
+            Msg::CopyTranscript if self.sheet == Sheet::Transcript => {
+                if let crate::speech::Page::Ready(t) = &self.speech.page {
+                    let id = self.speech.generation;
+                    return iced::clipboard::write(t.plain().to_owned())
+                        .map(move |r| Msg::Speech(id, crate::speech::Reply::Copied(r.is_ok())));
+                }
+            }
+            Msg::Back if self.sheet == Sheet::Transcript => return self.back_from_transcript(),
+            Msg::Back | Msg::Keep if !main => {
+                if let Some(s) = &self.session {
+                    s.visible(self.window.width > 0. && self.window.height > 0.)
+                }
+                self.sheet = Sheet::Main;
+                self.quitting = false;
+                self.chrome = true;
+                return focus("primary");
+            }
+            Msg::Sheet(s) if changeable && s != Sheet::Confirm && s != Sheet::Transcript => {
+                if self.sheet == Sheet::Transcript {
+                    self.speech.retire()
+                }
+                if phase == Phase::Preview {
+                    self.stop()
+                }
+                self.sheet = s;
+                self.chrome = true;
+                if s == Sheet::Recent && self.mode == Mode::Voice {
+                    return Task::batch([focus("done"), self.probe_speech()]);
+                }
+                return focus("done");
+            }
+            Msg::Resolution(v) if self.sheet == Sheet::Settings => {
+                self.prefs.resolution = v;
+                persist = true
+            }
+            Msg::Photo(v) if self.sheet == Sheet::Settings => {
+                self.prefs.photo = v;
+                persist = true
+            }
+            Msg::Video(v) if self.sheet == Sheet::Settings => {
+                self.prefs.video = v;
+                persist = true
+            }
+            Msg::Audio(v) if self.sheet == Sheet::Settings => {
+                self.prefs.audio = v;
+                persist = true
+            }
+            Msg::Camera(i) if self.sheet == Sheet::Settings && i < 4 => {
+                self.prefs.camera = i;
+                persist = true
+            }
+            Msg::Device(d) if self.sheet == Sheet::Settings => {
+                self.prefs.device = d;
+                persist = true
+            }
+            Msg::Reduce => {
+                self.reduced = !self.reduced;
+                self.chrome = true
+            }
+            Msg::Blur
+                if changeable
+                    && (self.sheet == Sheet::Settings
+                        || main && self.mode.camera() && phase == Phase::Preview) =>
+            {
+                self.prefs.blur = !self.prefs.blur;
+                persist = true;
+                if phase == Phase::Preview {
+                    // Wait for a frame with the selected effect before allowing the shutter.
+                    if self
+                        .session
+                        .as_ref()
+                        .is_some_and(|s| s.send(Control::Blur(self.prefs.blur)))
+                    {
+                        self.snapshot.phase = Phase::Opening;
+                    } else {
+                        self.prefs.blur = !self.prefs.blur;
+                        self.notice = Some("Wait for the current action, then retry.");
+                        persist = false;
+                    }
+                }
+            }
+            Msg::Mic if self.mode == Mode::Video && phase == Phase::Preview => self.mic = !self.mic,
+            Msg::Open(i) if changeable => {
+                return self.open(self.recent.get(i).map(|t| t.path.clone()));
+            }
+            Msg::Reveal if changeable => {
+                return self.open(
+                    self.snapshot
+                        .saved
+                        .as_ref()
+                        .and_then(|t| t.path.parent().map(PathBuf::from)),
+                );
+            }
+            Msg::Recovery if phase == Phase::Error => {
+                return self.open(self.snapshot.recovery.clone());
+            }
+            Msg::OpenFailed => {
+                self.notice = Some("Couldn’t open the file. Check your desktop’s default app.")
+            }
+            _ => {}
+        }
+        if persist {
+            self.private_pref()
+        }
+        Task::none()
+    }
+    pub fn shortcut(&self, key: Key, ctrl: bool) -> Option<Msg> {
+        let k = key.as_ref();
+        if self.menu {
+            return matches!(k, Key::Named(Named::Escape)).then_some(Msg::Dismiss);
+        }
+        if ctrl {
+            return match k {
+                Key::Character("1") => Some(Msg::Mode(0)),
+                Key::Character("2") => Some(Msg::Mode(1)),
+                Key::Character("3") => Some(Msg::Mode(2)),
+                Key::Character(",") => Some(Msg::Sheet(Sheet::Settings)),
+                Key::Character("q") => Some(Msg::Close),
+                Key::Character("o") => Some(Msg::Sheet(Sheet::Recent)),
+                _ => None,
+            };
+        }
+        match k {
+            Key::Named(Named::Escape) if self.sheet != Sheet::Main => Some(Msg::Back),
+            Key::Named(Named::Escape) if self.fullscreen => Some(Msg::Fullscreen),
+            Key::Named(Named::F11) => Some(Msg::Fullscreen),
+            Key::Named(Named::Escape) if !self.phase().terminal() => Some(Msg::Cancel),
+            Key::Named(Named::Space) if self.sheet == Sheet::Main => Some(Msg::Primary),
+            Key::Character("p") => Some(Msg::Pause),
+            Key::Character("b") => Some(Msg::Blur),
+            _ => None,
+        }
+    }
+}
+fn events(event: iced::Event, status: iced::event::Status, _: window::Id) -> Option<Msg> {
+    match event {
+        iced::Event::Window(window::Event::Resized(s)) => Some(Msg::Resize(s)),
+        iced::Event::Window(window::Event::CloseRequested) => Some(Msg::Close),
+        iced::Event::Keyboard(iced::keyboard::Event::KeyPressed {
+            key,
+            modifiers,
+            repeat: false,
+            ..
+        }) if !modifiers.alt() && !modifiers.logo() => {
+            if status == iced::event::Status::Ignored || modifiers.control() {
+                Some(Msg::Key(key, modifiers.control()))
+            } else {
+                Some(Msg::Activity)
+            }
+        }
+        _ => None,
+    }
+}

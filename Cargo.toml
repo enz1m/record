@@ -1,0 +1,56 @@
+[package]
+name = "enz-record"
+version = "0.5.0"
+edition = "2024"
+rust-version = "1.95"
+license = "MIT"
+description = "A native enzUI webcam, photo and voice recorder for Linux"
+repository = "https://github.com/enz1m/record"
+publish = false
+
+[workspace]
+resolver = "3"
+
+[dependencies]
+bytes = "1.12"
+enzui-ai = { git = "https://github.com/enz1m/enzui.git", rev = "ef391aeff1281bd151aa698daf9c65a54260764b" }
+rustix = { version = "1.1", features = ["fs","process"] }
+tokio = { version = "1", features = ["rt","process","io-util","macros","time","sync","net"] }
+zbus = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716", default-features = false, features = ["tokio"] }
+iced = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a", features = ["canvas", "image-without-codecs", "wgpu", "tiny-skia", "crisp", "web-colors", "thread-pool", "linux-theme-detection", "wayland", "wayland-dlopen", "wayland-decorations", "svg", "a11y", "tokio"], default-features = false }
+enzui-core = { features = ["accesskit"], git = "https://github.com/enz1m/enzui.git", rev = "ef391aeff1281bd151aa698daf9c65a54260764b" }
+enzui-theme = { git = "https://github.com/enz1m/enzui.git", rev = "ef391aeff1281bd151aa698daf9c65a54260764b" }
+enzui-widgets = { features = ["application-dbus"], git = "https://github.com/enz1m/enzui.git", rev = "ef391aeff1281bd151aa698daf9c65a54260764b" }
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+dirs = "5"
+jiff = {version = "0.2", features = ["tzdb-bundle-always"]}
+
+tempfile = "3"
+image = {version = "0.25.10", default-features = false, features = ["jpeg", "png"]}
+
+[dev-dependencies]
+resvg = {version = "=0.45.1", default-features = false}
+iced_test = { git = "https://github.com/enz1m/enzim-iced.git", rev = "2c35c2f0acee4ba6196640b16e3cce02d51b614a" }
+
+[profile.test]
+debug = 0
+
+[lints.rust]
+unsafe_code = "forbid"
+
+[lints.clippy]
+correctness = { level = "deny", priority = -1 }
+unwrap_used = "warn"
+
+[patch.crates-io]
+zbus_macros = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
+zbus_names = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
+zvariant = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
+zvariant_derive = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
+zvariant_utils = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
+zbus = { git = "https://github.com/enz1m/enzim-zbus.git", rev = "e182645b56d15e637bb6c8144f99ebfa7f900716" }
+winit = { git = "https://github.com/enz1m/enzim-winit.git", rev = "405e1caca89357f6da20eafe7ed8abc686567092" }
+
+[features]
+x11 = ["iced/x11", "enzui-widgets/x11"]

@@ -1,0 +1,25 @@
+[Desktop Entry]
+Type=Application
+Name=Record
+GenericName=Camera and Voice Recorder
+Comment=Take photos and record webcam video or a voice memo
+Exec=enz-record
+Icon=org.enzimos.Record
+Terminal=false
+StartupNotify=true
+StartupWMClass=org.enzimos.Record
+Categories=AudioVideo;Recorder;
+Keywords=camera;mic;microphone;recorder;video;webcam;photo;voice;recording;
+Actions=Photo;Video;Voice;
+
+[Desktop Action Photo]
+Name=Photo
+Exec=enz-record --photo
+
+[Desktop Action Video]
+Name=Video
+Exec=enz-record --video
+
+[Desktop Action Voice]
+Name=Voice
+Exec=enz-record --voice

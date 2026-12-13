@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="128" height="128" viewBox="0 0 128 128">
+ <title>Record · Slate</title>
+ <defs>
+  <filter id="drop" x="-16%" y="-16%" width="132%" height="136%" color-interpolation-filters="sRGB">
+   <feGaussianBlur in="SourceAlpha" stdDeviation="1.75"/>
+   <feOffset dy="2"/>
+   <feComponentTransfer><feFuncA type="linear" slope=".24"/></feComponentTransfer>
+   <feMerge><feMergeNode/><feMergeNode in="SourceGraphic"/></feMerge>
+  </filter>
+ </defs>
+ <g filter="url(#drop)">
+  <rect x="17" y="42" width="94" height="65" rx="13" fill="#45387B"/>
+  <path d="M17 51H111V88Q111 101 98 101H30Q17 101 17 88Z" fill="#7160C9"/>
+  <path d="M17 42H111V56H17Z" fill="#373050"/>
+  <path d="M30 42H46L36 56H20ZM61 42H77L67 56H51ZM92 42H108L98 56H82Z" fill="#F3EFFD"/>
+  <g transform="rotate(-12 17 42)">
+   <path d="M17 42V31Q17 24 24 24H103Q111 24 111 32V42Z" fill="#352D4C"/>
+   <path d="M19 26Q21 24 25 24H34L46 42H30ZM49 24H65L77 42H61ZM80 24H96L108 42H92Z" fill="#FFF9F0"/>
+  </g>
+  <path d="M31 75V84M44 69V90M57 64V95M70 74V85M83 67V92M96 76V83" stroke="#FFE079" stroke-width="8" fill="none" stroke-linecap="round"/>
+ </g>
+</svg>
