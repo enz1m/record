@@ -1,5 +1,9 @@
 # Record changes
 
+## 0.5.1
+
+Request camera access through the desktop portal, keep the preview open between takes and transcribe saved audio with the local speech service.
+
 ## 0.5.0
 
 Take photos, record webcam video and save voice memos. Pause a take or discard it before saving.
