@@ -271,7 +271,8 @@ fn map_error(e: enzui_ai::Error) -> Problem {
         Cancelled => Problem::Cancelled,
         Disabled | NotInstalled { .. } | Unavailable | Bus(_) => Problem::Offline,
         TooLarge(_) => Problem::TooLong,
-        InvalidInput(_) | Unsupported(_) => Problem::Decode,
+        InvalidInput(_) => Problem::Decode,
+        Unsupported(_) => Problem::UpdateRequired,
         _ => Problem::Failed,
     }
 }
@@ -591,6 +592,38 @@ mod tests {
             server.join().unwrap();
             assert_eq!(result.unwrap().plain(), "Desktop transcript");
         }
+    }
+
+    #[tokio::test]
+    async fn unsupported_desktop_request_after_rejection_suggests_an_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("speech.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            std::io::copy(&mut stream, &mut std::io::sink()).unwrap();
+            stream
+                .write_all(b"error\tInvalid capture request\n")
+                .unwrap();
+        });
+        let result = STREAMING_SOCKET
+            .scope(
+                path,
+                transcribe_pcm(
+                    vec![1, 0],
+                    |_| {},
+                    |_, _| async {
+                        Err(map_error(enzui_ai::Error::Unsupported("language".into())))
+                    },
+                ),
+            )
+            .await;
+        server.join().unwrap();
+        assert_eq!(result.unwrap_err(), Problem::UpdateRequired);
+        assert_eq!(
+            map_error(enzui_ai::Error::InvalidInput("audio".into())),
+            Problem::Decode
+        );
     }
 
     #[tokio::test]
