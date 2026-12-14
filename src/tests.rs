@@ -372,6 +372,19 @@ pub(crate) fn shot(a: &Record, dir: &Path, name: &str) {
         "unexpected image {name}"
     );
 }
+
+fn shell_shot(a: &Record, dir: &Path, name: &str, scrim: bool) {
+    let mut ui =
+        iced_test::Simulator::with_size(Default::default(), a.window, view::shell(a, scrim));
+    ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
+        iced::time::Instant::now() - Duration::from_secs(3),
+    ))]);
+    let screenshot = ui.snapshot(&a.theme()).unwrap();
+    assert!(
+        screenshot.matches_image(dir.join(name)).unwrap(),
+        "unexpected image {name}"
+    );
+}
 #[test]
 fn no_hardware_on_boot_or_mode_change_and_safe_failure() {
     let mut a = fixture(false, Mode::Photo);
@@ -618,6 +631,160 @@ fn video_microphone_opt_in_does_not_survive_stop_or_mode_changes() {
     assert!(!a.mic);
 }
 #[test]
+fn hidden_camera_preview_is_reused_and_expires() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = fixture(false, Mode::Photo);
+    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    let session = a.session.as_ref().unwrap().events().id();
+    send(&mut a, Msg::Mode(2));
+    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
+    assert_eq!(a.session_mode, Some(Mode::Photo));
+    assert_eq!(a.mode, Mode::Voice);
+    send(&mut a, Msg::CameraIdle(u64::MAX));
+    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
+    send(&mut a, Msg::Mode(0));
+    assert_eq!(a.mode, Mode::Photo);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
+    send(&mut a, Msg::Cancel);
+    assert!(a.session.is_none());
+}
+
+#[test]
+fn hidden_camera_preview_expires_after_idle() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = fixture(false, Mode::Photo);
+    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    send(&mut a, Msg::Mode(2));
+    let idle = a.camera_idle;
+    send(&mut a, Msg::CameraIdle(idle));
+    assert!(a.session.is_none());
+    assert_eq!(a.mode, Mode::Voice);
+}
+
+#[test]
+fn camera_expiry_cannot_stop_a_new_voice_take() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = fixture(false, Mode::Photo);
+    a.substitute = Some((Input::Lost(scene(d.path())), d.path().join("media")));
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    send(&mut a, Msg::Mode(2));
+    let idle = a.camera_idle;
+    wait_view(&mut a, |a| a.phase() == Phase::Error);
+    assert_eq!(a.camera_idle, 0);
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Recording);
+    let session = a.session.as_ref().unwrap().events().id();
+    send(&mut a, Msg::CameraIdle(idle));
+    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
+    assert_eq!(a.phase(), Phase::Recording);
+}
+
+#[test]
+fn hidden_camera_expiry_survives_resize_and_sheet_return() {
+    let d = tempfile::tempdir().unwrap();
+    for resize in [false, true] {
+        let mut a = fixture(false, Mode::Photo);
+        a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
+        send(&mut a, Msg::Primary);
+        wait_view(&mut a, |a| a.phase() == Phase::Preview);
+        send(&mut a, Msg::Mode(2));
+        let idle = a.camera_idle;
+        if resize {
+            send(&mut a, Msg::Resize(Size::new(529., 548.)));
+        } else {
+            send(&mut a, Msg::Sheet(Sheet::Settings));
+            send(&mut a, Msg::Back);
+        }
+        assert_eq!(a.mode, Mode::Voice);
+        assert_eq!(a.session_mode, Some(Mode::Photo));
+        assert_eq!(a.camera_idle, idle);
+        send(&mut a, Msg::CameraIdle(idle));
+        assert!(a.session.is_none());
+    }
+}
+
+#[test]
+fn changed_capture_settings_restart_the_retained_preview() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = fixture(false, Mode::Photo);
+    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    send(&mut a, Msg::Sheet(Sheet::Settings));
+    assert!(a.session.is_some());
+    send(&mut a, Msg::Resolution(Resolution::Hd));
+    assert!(a.session.is_none());
+    assert_eq!(a.camera_idle, 0);
+    send(&mut a, Msg::Back);
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    assert!(matches!(
+        a.snapshot.image.as_ref(),
+        Some(iced::widget::image::Handle::Rgba {
+            width: 1280,
+            height: 720,
+            ..
+        })
+    ));
+    send(&mut a, Msg::Sheet(Sheet::Settings));
+    send(&mut a, Msg::Camera(1));
+    assert!(a.session.is_none());
+}
+
+#[test]
+fn photo_video_switches_reconfigure_the_capture_mode() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = fixture(false, Mode::Photo);
+    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    send(&mut a, Msg::Mode(1));
+    assert_eq!(a.session_mode, Some(Mode::Video));
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    click(&mut a, "primary");
+    wait_view(&mut a, |a| a.phase() == Phase::Recording);
+    click(&mut a, "primary");
+    wait_view(&mut a, |a| a.phase() == Phase::Saved);
+    assert_eq!(a.snapshot.saved.as_ref().map(|t| t.mode), Some(Mode::Video));
+    inspect(&a.snapshot, &["h264"], "mode-switch.mp4");
+    send(&mut a, Msg::Primary);
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    send(&mut a, Msg::Mode(0));
+    assert_eq!(a.session_mode, Some(Mode::Photo));
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    click(&mut a, "primary");
+    wait_view(&mut a, |a| a.phase() == Phase::Saved);
+    assert_eq!(a.snapshot.saved.as_ref().map(|t| t.mode), Some(Mode::Photo));
+    inspect(&a.snapshot, &["mjpeg"], "mode-switch.jpg");
+}
+
+#[test]
+fn hidden_camera_never_records_instead_of_voice() {
+    let d = tempfile::tempdir().unwrap();
+    let mut a = fixture(false, Mode::Photo);
+    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
+    send(&mut a, Msg::Primary);
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    send(&mut a, Msg::Mode(2));
+    assert_eq!(a.session_mode, Some(Mode::Photo));
+    send(&mut a, Msg::Primary);
+    assert_eq!(a.session_mode, Some(Mode::Voice));
+    wait_view(&mut a, |a| a.phase() == Phase::Recording);
+    assert_eq!(a.session_mode, Some(Mode::Voice));
+    click(&mut a, "primary");
+    wait_view(&mut a, |a| a.phase() == Phase::Saved);
+    assert_eq!(a.snapshot.saved.as_ref().map(|t| t.mode), Some(Mode::Voice));
+    inspect(&a.snapshot, &["pcm_s16le"], "voice-after-camera.wav");
+}
+
+#[test]
 fn photo_and_video_default_to_no_microphone() {
     for mode in [Mode::Photo, Mode::Video] {
         assert!(!cfg(mode).microphone())
@@ -675,6 +842,55 @@ fn cancellation_during_photo_preview_never_creates_output_folder() {
     drop(s);
     assert!(!store.exists());
 }
+#[test]
+fn tab_switches_keep_the_window_size() {
+    let original = app::WINDOW;
+    let mut a = fixture(false, Mode::Photo);
+    for mode in [Mode::Voice, Mode::Video, Mode::Photo] {
+        assert_eq!(a.window, original);
+        assert_eq!(app::size(mode), original);
+        send(&mut a, Msg::Mode(mode.index()));
+        assert_eq!(a.mode, mode);
+        assert_eq!(a.window, original);
+    }
+}
+
+#[test]
+fn titlebar_tabs_are_centered_on_the_window() {
+    for width in [320., 353., 360., 419., 420., 528., 821.] {
+        let mut a = fixture(false, Mode::Voice);
+        a.window.width = width;
+        let mut ui = iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
+        ui.draw(&a.theme());
+        let track = ui.find(Id::new("record-tabs")).unwrap().bounds();
+        let centre = track.x + track.width / 2.0;
+        let first = ui.find(Id::new("record-mode-photo")).unwrap().bounds();
+        let last = ui.find(Id::new("record-mode-voice")).unwrap().bounds();
+        let overflow = ui.find(Id::new("record-overflow")).unwrap().bounds();
+        let close = enzui_core::identity::OwnerId::resolve(
+            enzui_widgets::window_controls::DEFAULT_ID_PREFIX,
+            None,
+            Some("app-shell"),
+        )
+        .unwrap()
+        .id("close");
+        let close = ui.find(close).unwrap();
+        assert_eq!(centre, width / 2.0, "{width}: {centre}");
+        assert!((first.x + last.x + last.width - width).abs() <= 1.0);
+        assert!(last.x + last.width <= overflow.x + 1.0);
+        assert!(close.visible_bounds().unwrap().width >= close.bounds().width - 1.0);
+        visible(
+            &a,
+            &["record-overflow", "record-mode-photo", "record-mode-voice"],
+        );
+        if width < 420. {
+            assert_eq!(last.width, 44.);
+        } else {
+            assert!(last.width > 44.);
+        }
+    }
+}
+
 #[test]
 fn keyboard_switches_modes_without_arming_and_settings_restore_visibility() {
     use iced::keyboard::{Key, key::Named};
@@ -821,7 +1037,7 @@ fn record_native_overlay_hidden_hovered_always_and_scrolled() {
 }
 
 #[test]
-fn native_camera_scrim_soft_end_and_unchanged_recording_indicator() {
+fn floating_titlebar_adds_no_shade_and_recording_keeps_the_preview() {
     let dir = tempfile::tempdir().unwrap();
     for dark in [false, true] {
         for window in [app::MIN, app::size(Mode::Photo)] {
@@ -842,39 +1058,46 @@ fn native_camera_scrim_soft_end_and_unchanged_recording_indicator() {
                     .unwrap()
                     .to_rgb8()
             };
-            let bright = read("shown", &a);
-            send(&mut a, Msg::Idle);
-            let hidden = read("hidden", &a);
-            let x = bright.width() / 2;
-            let delta = |y: u32| bright.get_pixel(x, y)[0].abs_diff(hidden.get_pixel(x, y)[0]);
-            let depth = (0..160).rfind(|&y| delta(y) != 0).unwrap() + 1;
+            let shell_control = |tag: &str, a: &Record| {
+                let name = format!("{}-{dark}-{tag}", window.width);
+                shell_shot(a, root, &name, true);
+                image::open(root.join(format!("{name}-tiny-skia.png")))
+                    .unwrap()
+                    .to_rgb8()
+            };
+            let _bright = read("shown", &a);
+            let mut control = fixture(dark, Mode::Photo);
+            control.window = window;
+            control.snapshot.image = a.snapshot.image.clone();
+            control.snapshot.phase = Phase::Preview;
+            let control = shell_control("scrim-control", &control);
             assert!(
-                (90..=116).contains(&depth),
-                "unexpected shade depth {depth}"
+                _bright != control,
+                "the scrim control must alter preview pixels"
             );
-            assert!(delta(10) > delta(50) && delta(50) > delta(90));
-            assert!(delta(depth - 3) < 8, "hard edge");
+            send(&mut a, Msg::Idle);
+            assert!(!a.shown());
+            let hidden = read("hidden", &a);
+            let x = hidden.width() / 2;
+            for y in 0..124.min(hidden.height()) {
+                assert_eq!(
+                    hidden.get_pixel(x, y).0[..3],
+                    [channel, channel, channel],
+                    "titlebar pixel {x},{y} was shaded"
+                );
+            }
             a.mode = Mode::Video;
             a.snapshot.phase = Phase::Recording;
             let rec = read("rec", &a);
             visible(&a, &["record-indicator", "primary", "pause", "cancel"]);
             send(&mut a, Msg::Activity);
             let shown = read("active", &a);
-            visible(
-                &a,
-                &[
-                    "record-indicator",
-                    "primary",
-                    "pause",
-                    "cancel",
-                    "record-overflow",
-                ],
-            );
+            visible(&a, &["record-indicator", "primary", "pause", "cancel"]);
+            let below_titlebar = 132 * rec.width() as usize;
             assert!(
                 rec.pixels()
-                    .zip(shown.pixels())
-                    .skip((depth as usize) * rec.width() as usize)
-                    .all(|(u, v)| u == v)
+                    .skip(below_titlebar)
+                    .eq(shown.pixels().skip(below_titlebar))
             );
         }
     }

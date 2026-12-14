@@ -12,6 +12,7 @@ use enzui_widgets::{
         ButtonIconPosition, ButtonKind as Kind, ButtonSize, ButtonSizeTokens, ButtonTokens,
         enz_button,
     },
+    center_clamp_row::center_clamp_row,
     icon::enz_icon,
     scroll_view::enz_scroll_view,
     text_field::TextFieldSize,
@@ -145,31 +146,46 @@ fn tabs<'a>(a: &Record) -> El<'a> {
     ];
     let pages = entries
         .iter()
-        .map(|(id, key, icon)| {
-            let p = SwitcherPage::new(*id, tr(key));
-            if a.window.width >= 352. {
-                p.with_icon(*icon)
-            } else {
-                p
-            }
-        })
+        .map(|(id, key, icon)| SwitcherPage::new(*id, tr(key)).with_icon(*icon))
         .collect();
     let strip = enz_view_switcher(pages, a.mode.index(), Msg::Mode)
-        .stretch(true)
+        .icons_only(a.window.width < 420.)
         .size(TextFieldSize::Sm)
         .tab_id_prefix("record-mode")
         .aria_label(tr("record-recording-mode"));
-    let strip = container(strip)
-        .width(Length::Fill.max(356.))
-        .padding(if a.overlay() { 4 } else { 0 });
+    let strip = container(strip).padding(if a.overlay() { 4 } else { 0 });
     let content: El<'_> = if a.overlay() {
         surface(strip, 23.)
     } else {
         strip.into()
     };
-    container(content).center_x(Fill).into()
+    container(content)
+        .id(Id::new("record-tabs"))
+        .center_x(Fill)
+        .into()
 }
 fn titlebar<'a>(a: &Record) -> El<'a> {
+    let reserve = enzui_widgets::window_controls::DEFAULT_CONTROL_SIZE + 8.0;
+    let bar = container(center_clamp_row(
+        Space::new().width(Length::Fixed(reserve)).into(),
+        tabs(a),
+        Space::new().width(Length::Fixed(reserve)).into(),
+    ))
+    .width(Length::Fixed(a.window.width + 2.0 * reserve))
+    .padding(iced::Padding::ZERO.left(reserve))
+    .height(Fill);
+    let actions = enz_title_bar()
+        .actions(titlebar_actions(a), Msg::Menu)
+        .action_inline_limit(0)
+        .overflow_open(a.menu)
+        .action_dismiss(Msg::Dismiss)
+        .action_menu_id_prefix("record-menu")
+        .action_overflow_trigger_id(Id::new("record-overflow"))
+        .id("record-titlebar")
+        .into_element();
+    stack![bar, actions].width(Fill).height(Fill).into()
+}
+fn titlebar_actions<'a>(a: &Record) -> Vec<ActionItem<'a, Msg>> {
     let mut items = Vec::new();
     if a.phase().active() && a.sheet == Sheet::Main {
         items.push(ActionItem::icon(
@@ -224,37 +240,32 @@ fn titlebar<'a>(a: &Record) -> El<'a> {
         }),
         Msg::Fullscreen,
     ));
-    enz_title_bar()
-        .title(tr("record-record"))
-        .actions(items, Msg::Menu)
-        .action_inline_limit(0)
-        .overflow_open(a.menu)
-        .action_dismiss(Msg::Dismiss)
-        .action_menu_id_prefix("record-menu")
-        .action_overflow_trigger_id(Id::new("record-overflow"))
-        .id("record-titlebar")
-        .into_element()
+    items
 }
 fn shell_tokens() -> ShellTokens {
     ShellTokens::default().gap(0.)
 }
-pub fn root(a: &Record) -> El<'_> {
-    let overlay = a.overlay();
-    let shell = enz_app_shell(move || body(a))
+pub(crate) fn shell(a: &Record, scrim: bool) -> El<'_> {
+    enz_app_shell(move || body(a))
         .tokens(shell_tokens())
-        .layout(if overlay {
+        .layout(if a.overlay() {
             ShellLayout::FloatingTitlebar
         } else {
             ShellLayout::TitlebarContent
         })
-        .titlebar(move || titlebar(a))
-        .titlebar_scrim(true)
+        .titlebar_with_geometry(move |_| titlebar(a))
+        .titlebar_scrim(scrim)
         .chrome_visible(a.shown())
         .fullscreen(a.fullscreen)
         .fullscreen_chrome_visible(true)
         .on_close(Msg::Close)
         .on_window_gesture(Msg::Window)
-        .into_element();
+        .into_element()
+}
+
+pub fn root(a: &Record) -> El<'_> {
+    let overlay = a.overlay();
+    let shell = shell(a, false);
     if overlay {
         enz_activity_pulse(shell, Msg::Activity)
             .on_idle(Duration::from_millis(2000), Msg::Idle)
@@ -274,9 +285,6 @@ fn body(a: &Record) -> El<'_> {
     let mut rows = column![].height(Fill).width(Fill).spacing(10);
     if let Some(note) = &a.notice {
         rows = rows.push(muted(note))
-    }
-    if phase == Phase::Off || phase == Phase::Error {
-        rows = rows.push(tabs(a))
     }
     let body = if let Some(problem) = a.snapshot.problem {
         failure(a, problem)
@@ -515,37 +523,35 @@ fn camera<'a>(a: &Record) -> El<'a> {
             true,
             !photo,
         );
-        controls = controls
-            .push(
-                row![
-                    round(
-                        a,
-                        "cancel",
-                        "camera-off",
-                        tr("record-turn-off-camera"),
-                        Msg::Cancel,
-                        false,
-                        false
-                    ),
-                    shutter,
-                    round(
-                        a,
-                        "blur",
-                        if a.prefs.blur { "focus" } else { "aperture" },
-                        tr(if a.prefs.blur {
-                            "record-turn-off-blur"
-                        } else {
-                            "record-blur-center"
-                        }),
-                        Msg::Blur,
-                        false,
-                        a.prefs.blur
-                    )
-                ]
-                .spacing(23)
-                .align_y(Alignment::Center),
-            )
-            .push(tabs(a));
+        controls = controls.push(
+            row![
+                round(
+                    a,
+                    "cancel",
+                    "camera-off",
+                    tr("record-turn-off-camera"),
+                    Msg::Cancel,
+                    false,
+                    false
+                ),
+                shutter,
+                round(
+                    a,
+                    "blur",
+                    if a.prefs.blur { "focus" } else { "aperture" },
+                    tr(if a.prefs.blur {
+                        "record-turn-off-blur"
+                    } else {
+                        "record-blur-center"
+                    }),
+                    Msg::Blur,
+                    false,
+                    a.prefs.blur
+                )
+            ]
+            .spacing(23)
+            .align_y(Alignment::Center),
+        );
     } else if phase.active() {
         controls = controls.push(transport(a))
     } else if phase == Phase::Saved {

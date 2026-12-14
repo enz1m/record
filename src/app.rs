@@ -13,12 +13,9 @@ use iced::{
 };
 use std::path::PathBuf;
 pub const MIN: Size = Size::new(320., 342.);
-pub fn size(mode: Mode) -> Size {
-    if mode.camera() {
-        Size::new(576., 432.)
-    } else {
-        Size::new(384., 548.)
-    }
+pub const WINDOW: Size = Size::new(528., 548.);
+pub fn size(_: Mode) -> Size {
+    WINDOW
 }
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum Sheet {
@@ -324,8 +321,6 @@ impl Record {
             return Task::none();
         }
         let keep_camera = self.phase() == Phase::Preview && mode.camera();
-        let resize =
-            self.window == size(self.mode) && !self.fullscreen && size(mode) != self.window;
         self.stop();
         self.sheet = Sheet::Main;
         self.mode = mode;
@@ -333,13 +328,7 @@ impl Record {
         if keep_camera {
             self.start()
         }
-        if resize {
-            self.window = size(mode);
-            window::latest()
-                .then(move |id| id.map_or_else(Task::none, |id| window::resize(id, size(mode))))
-        } else {
-            Task::none()
-        }
+        Task::none()
     }
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
         #[cfg(test)]
