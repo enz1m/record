@@ -407,37 +407,18 @@ mod tests {
     }
     #[test]
     fn cancelling_the_socket_guard_wakes_a_blocked_reader() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("speech.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            let mut request = [0; 6];
-            std::io::Read::read_exact(&mut stream, &mut request).unwrap();
-            let mut pcm = vec![0; 4];
-            std::io::Read::read_exact(&mut stream, &mut pcm).unwrap();
-            let mut reply = [0; 1];
-            let _ = std::io::Read::read(&mut stream, &mut reply);
+        let (mut blocked, mut peer) = UnixStream::pair().unwrap();
+        let shared = SharedSocket::default();
+        let worker = SocketWorker(shared.clone());
+        worker.register(&blocked).unwrap();
+        let cancel = CancelSocket(shared);
+        let finished = std::thread::spawn(move || {
+            let mut reply = [0];
+            blocked.read_exact(&mut reply).unwrap_err()
         });
-        let runtime = tokio::runtime::Builder::new_multi_thread()
-            .enable_all()
-            .build()
-            .unwrap();
-        let cancelled = runtime.block_on(async {
-            let (tx, rx) = tokio::sync::oneshot::channel();
-            let socket = SharedSocket::default();
-            let _cancel = CancelSocket(socket.clone());
-            let request =
-                STREAMING_SOCKET.scope(path, streaming(vec![1, 0, 2, 0], |_| {}, socket.clone()));
-            let waiting = tokio::spawn(super::super::until_cancelled(rx, request));
-            while socket.lock().unwrap().socket.is_none() {
-                tokio::task::yield_now().await;
-            }
-            tx.send(()).unwrap();
-            waiting.await.unwrap().is_none()
-        });
-        assert!(cancelled);
-        server.join().unwrap();
+        drop(cancel);
+        finished.join().unwrap();
+        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
     }
 
     #[test]
@@ -445,8 +426,10 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("speech.sock");
         let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let (close_tx, close_rx) = std::sync::mpsc::channel();
         let server = std::thread::spawn(move || {
             let (stream, _) = listener.accept().unwrap();
+            close_rx.recv().unwrap();
             let mut byte = [0];
             let _ = (&stream).read(&mut byte);
         });
@@ -464,9 +447,12 @@ mod tests {
             while socket.lock().unwrap().socket.is_none() {
                 tokio::task::yield_now().await;
             }
+            tokio::time::sleep(Duration::from_secs(1)).await;
+            assert!(!waiting.is_finished());
             tx.send(()).unwrap();
             waiting.await.unwrap().is_none()
         });
+        close_tx.send(()).unwrap();
         assert!(cancelled);
         server.join().unwrap();
     }

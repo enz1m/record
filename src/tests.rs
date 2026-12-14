@@ -733,6 +733,27 @@ fn changed_capture_settings_restart_the_retained_preview() {
         })
     ));
     send(&mut a, Msg::Sheet(Sheet::Settings));
+    send(&mut a, Msg::Photo(Photo::Png));
+    assert!(a.session.is_none());
+    send(&mut a, Msg::Back);
+    click(&mut a, "primary");
+    wait_view(&mut a, |a| a.phase() == Phase::Preview);
+    click(&mut a, "primary");
+    wait_view(&mut a, |a| a.phase() == Phase::Saved);
+    inspect_size(
+        &a.snapshot,
+        &["png"],
+        "changed-photo-format.png",
+        Resolution::Hd,
+    );
+    send(&mut a, Msg::Primary);
+    send(&mut a, Msg::Sheet(Sheet::Settings));
+    send(&mut a, Msg::Video(Video::Webm));
+    assert!(a.session.is_none());
+    send(&mut a, Msg::Device(Device::Alsa));
+    assert!(a.session.is_none());
+    send(&mut a, Msg::Audio(Audio::Flac));
+    assert!(a.session.is_none());
     send(&mut a, Msg::Camera(1));
     assert!(a.session.is_none());
 }

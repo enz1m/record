@@ -6,6 +6,7 @@ use crate::{
 };
 use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
 use enzui_widgets::{single_instance::SingleInstance, title_bar_gesture::WindowCommand};
+use iced::futures::StreamExt;
 use iced::{
     Size, Subscription, Task,
     keyboard::{Key, key::Named},
@@ -68,6 +69,7 @@ pub enum Msg {
     Transcribe,
     CopyTranscript,
     Speech(u64, crate::speech::Reply),
+    CameraIdle(u64),
 }
 pub(crate) fn focus(id: &'static str) -> Task<Msg> {
     iced::advanced::widget::operate(enzui_core::focus::focus_and_reveal_id(
@@ -78,7 +80,8 @@ pub struct Record {
     desktop: SingleInstance,
     pub themes: ThemeIntegration,
     path: Option<PathBuf>,
-    session: Option<Session>,
+    pub(crate) session: Option<Session>,
+    pub(crate) session_mode: Option<Mode>,
     arming: bool,
     pub mode: Mode,
     pub window: Size,
@@ -94,6 +97,8 @@ pub struct Record {
     pub reduced: bool,
     pub notice: Option<String>,
     pub quitting: bool,
+    pub(crate) camera_idle: u64,
+    camera_visible: bool,
     #[cfg(test)]
     pub substitute: Option<(Input, PathBuf)>,
 }
@@ -130,6 +135,7 @@ impl Record {
                 themes,
                 path,
                 session: None,
+                session_mode: None,
                 arming: false,
                 mode,
                 window: size(mode),
@@ -145,6 +151,8 @@ impl Record {
                 reduced,
                 notice: None,
                 quitting: false,
+                camera_idle: 0,
+                camera_visible: true,
                 #[cfg(test)]
                 substitute: None,
             },
@@ -170,6 +178,18 @@ impl Record {
         Subscription::batch([
             self.themes.subscription().map(|e| Msg::Theme(Box::new(e))),
             self.desktop.subscription(|_| Msg::Activate),
+            if self.camera_idle != 0 {
+                let id = self.camera_idle;
+                Subscription::run_with(id, |id| {
+                    let id = *id;
+                    iced::futures::stream::once(tokio::time::sleep(std::time::Duration::from_secs(
+                        30,
+                    )))
+                    .map(move |_| Msg::CameraIdle(id))
+                })
+            } else {
+                Subscription::none()
+            },
             iced::event::listen_with(events),
             self.session
                 .as_ref()
@@ -197,6 +217,7 @@ impl Record {
             Ok(s) => {
                 s.visible(self.window.width > 0. && self.window.height > 0.);
                 self.session = Some(s);
+                self.session_mode = Some(self.mode);
                 self.snapshot.phase = Phase::Opening
             }
             Err(e) => {
@@ -211,7 +232,10 @@ impl Record {
         if let Some(session) = self.session.take() {
             session.cancel()
         }
+        self.session_mode = None;
         self.snapshot = Snapshot::default();
+        self.camera_idle = 0;
+        self.camera_visible = false;
         self.chrome = true;
         self.notice = None;
         self.mic = false;
@@ -237,6 +261,7 @@ impl Record {
     fn poll(&mut self) -> Task<Msg> {
         if let Some(s) = &self.session {
             // Stale snapshots cannot reopen transport or change the shutter's Mic choice.
+            let idle = self.session.as_ref().map(|s| s.events().id());
             let saving = self.phase() == Phase::Saving;
             s.read(&mut self.snapshot);
             if saving && self.snapshot.phase.active() {
@@ -249,7 +274,12 @@ impl Record {
                 self.arming = false;
             }
             if self.phase().terminal() {
+                if idle == Some(self.camera_idle) {
+                    self.camera_idle = 0;
+                }
+                self.camera_visible = false;
                 self.session.take();
+                self.session_mode = None;
                 self.chrome = true;
                 self.sheet = Sheet::Main;
                 self.mic = false;
@@ -274,9 +304,7 @@ impl Record {
             return Task::none();
         }
         self.quitting = exit;
-        if let Some(session) = &self.session {
-            session.visible(false);
-        }
+        self.camera_visible(false);
         self.sheet = Sheet::Confirm;
         self.chrome = true;
         focus("keep")
@@ -316,18 +344,58 @@ impl Record {
             self.notice = Some(crate::i18n::tr("record-settings-session"))
         }
     }
+    fn camera_visible(&mut self, visible: bool) {
+        self.camera_visible = visible;
+        if let Some(s) = &self.session {
+            s.visible(visible)
+        }
+        self.camera_idle = if !visible && self.phase() == Phase::Preview {
+            self.session.as_ref().map_or(0, |s| {
+                if self.camera_idle != 0 {
+                    self.camera_idle
+                } else {
+                    s.events().id()
+                }
+            })
+        } else {
+            0
+        };
+    }
+    fn sync_camera_visibility(&mut self, main: bool) {
+        self.camera_visible(
+            main && self.mode.camera() && self.window.width > 0. && self.window.height > 0.,
+        );
+    }
     fn switch(&mut self, mode: Mode) -> Task<Msg> {
         if mode == self.mode && self.sheet == Sheet::Main {
             return Task::none();
         }
-        let keep_camera = self.phase() == Phase::Preview && mode.camera();
+        if !mode.camera() && self.phase() == Phase::Preview {
+            self.camera_visible(false);
+            self.mode = mode;
+            self.sheet = Sheet::Main;
+            self.mic = false;
+            return Task::none();
+        }
+        if mode.camera() && self.session_mode == Some(mode) {
+            self.mode = mode;
+            self.sheet = Sheet::Main;
+            self.mic = false;
+            self.camera_visible(self.window.width > 0. && self.window.height > 0.);
+            return Task::none();
+        }
+        if mode.camera() && self.session_mode.is_some() {
+            self.stop();
+            self.mode = mode;
+            self.sheet = Sheet::Main;
+            self.mic = false;
+            self.start();
+            return Task::none();
+        }
         self.stop();
         self.sheet = Sheet::Main;
         self.mode = mode;
         self.mic = false;
-        if keep_camera {
-            self.start()
-        }
         Task::none()
     }
     pub fn update(&mut self, msg: Msg) -> Task<Msg> {
@@ -363,10 +431,18 @@ impl Record {
             Msg::Theme(e) => return self.themes.update(*e).map(|e| Msg::Theme(Box::new(e))),
             Msg::Resize(size) => {
                 self.window = size;
-                if let Some(s) = &self.session {
-                    s.visible(main && size.width > 0. && size.height > 0.)
-                }
+                self.sync_camera_visibility(main);
             }
+            Msg::CameraIdle(id)
+                if id != 0
+                    && id == self.camera_idle
+                    && !self.camera_visible
+                    && self.phase() == Phase::Preview
+                    && self.session.as_ref().is_some_and(|s| s.events().id() == id) =>
+            {
+                self.stop()
+            }
+            Msg::CameraIdle(_) => {}
             Msg::Activity => self.chrome = true,
             Msg::Idle if self.overlay() && !self.menu => self.chrome = false,
             Msg::Menu => {
@@ -417,15 +493,23 @@ impl Record {
                     return self.switch(mode);
                 }
             }
-            Msg::Primary if main => match phase {
-                Phase::Saved => self.stop(),
-                Phase::Off | Phase::Error => self.start(),
-                Phase::Preview => {
+            Msg::Primary if main => match (self.mode, phase, self.session_mode) {
+                (_, Phase::Saved, _) => self.stop(),
+                (_, Phase::Off | Phase::Error, _) | (_, Phase::Preview, None) => self.start(),
+                (Mode::Photo | Mode::Video, Phase::Preview, Some(mode)) if mode == self.mode => {
                     self.signal(Control::Shutter {
                         microphone: self.mode == Mode::Video && self.mic,
                     });
                 }
-                Phase::Recording | Phase::Paused => {
+                (Mode::Voice, Phase::Preview, Some(mode)) if mode.camera() => {
+                    self.stop();
+                    self.start();
+                }
+                (Mode::Photo | Mode::Video, Phase::Preview, _) => {
+                    self.stop();
+                    self.start();
+                }
+                (_, Phase::Recording | Phase::Paused, Some(mode)) if mode == self.mode => {
                     self.signal(Control::Save);
                 }
                 _ => {}
@@ -464,9 +548,7 @@ impl Record {
             }
             Msg::Back if self.sheet == Sheet::Transcript => return self.back_from_transcript(),
             Msg::Back | Msg::Keep if !main => {
-                if let Some(s) = &self.session {
-                    s.visible(self.window.width > 0. && self.window.height > 0.)
-                }
+                self.sync_camera_visibility(true);
                 self.sheet = Sheet::Main;
                 self.quitting = false;
                 self.chrome = true;
@@ -477,7 +559,7 @@ impl Record {
                     self.speech.retire()
                 }
                 if phase == Phase::Preview {
-                    self.stop()
+                    self.camera_visible(false);
                 }
                 self.sheet = s;
                 self.chrome = true;
@@ -488,26 +570,32 @@ impl Record {
             }
             Msg::Resolution(v) if self.sheet == Sheet::Settings => {
                 self.prefs.resolution = v;
+                self.stop();
                 persist = true
             }
             Msg::Photo(v) if self.sheet == Sheet::Settings => {
                 self.prefs.photo = v;
+                self.stop();
                 persist = true
             }
             Msg::Video(v) if self.sheet == Sheet::Settings => {
                 self.prefs.video = v;
+                self.stop();
                 persist = true
             }
             Msg::Audio(v) if self.sheet == Sheet::Settings => {
                 self.prefs.audio = v;
+                self.stop();
                 persist = true
             }
             Msg::Camera(i) if self.sheet == Sheet::Settings && i < 4 => {
                 self.prefs.camera = i;
+                self.stop();
                 persist = true
             }
             Msg::Device(d) if self.sheet == Sheet::Settings => {
                 self.prefs.device = d;
+                self.stop();
                 persist = true
             }
             Msg::Reduce => {
