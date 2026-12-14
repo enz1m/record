@@ -2,7 +2,14 @@ use super::{Problem, Stage, Transcript, sound};
 use crate::model::Take;
 use enzui_ai::{Audio, Client, Event, Options, State, capability::TRANSCRIPTION};
 use iced::futures::StreamExt;
-use std::time::Duration;
+use std::{
+    io::{BufRead, BufReader, Read, Write},
+    net::Shutdown,
+    os::unix::net::UnixStream,
+    path::PathBuf,
+    sync::{Arc, Mutex},
+    time::Duration,
+};
 use tokio::time::timeout;
 use zbus::{Connection, fdo::DBusProxy, names::OwnedUniqueName};
 
@@ -88,7 +95,172 @@ async fn connect() -> Result<Service, Problem> {
 }
 
 pub(crate) async fn probe() -> Option<Limits> {
+    if streaming_socket().is_some() {
+        return Some(Limits {
+            bytes: sound::MAX_PCM,
+            seconds: sound::SECONDS,
+            timeout_ms: 120_000,
+        });
+    }
     connect().await.ok().map(|s| s.limits)
+}
+
+#[cfg(not(test))]
+fn streaming_socket() -> Option<PathBuf> {
+    std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .map(|p| p.join("enzimos-streaming-speech/service.sock"))
+        .filter(|p| p.exists())
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    static STREAMING_SOCKET: PathBuf;
+}
+
+#[cfg(test)]
+fn streaming_socket() -> Option<PathBuf> {
+    STREAMING_SOCKET.try_with(Clone::clone).ok()
+}
+
+#[derive(Default)]
+struct SocketState {
+    socket: Option<UnixStream>,
+    cancelled: bool,
+}
+
+type SharedSocket = Arc<Mutex<SocketState>>;
+
+pub(crate) struct CancelSocket(SharedSocket);
+
+impl Drop for CancelSocket {
+    fn drop(&mut self) {
+        let socket = {
+            let mut state = self
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            state.cancelled = true;
+            state.socket.take()
+        };
+        if let Some(socket) = socket {
+            let _ = socket.shutdown(Shutdown::Both);
+        }
+    }
+}
+
+struct SocketWorker(SharedSocket);
+
+impl SocketWorker {
+    fn register(&self, socket: &UnixStream) -> Result<(), Problem> {
+        let clone = socket.try_clone().map_err(lost)?;
+        let mut state = self
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        if state.cancelled {
+            let _ = socket.shutdown(Shutdown::Both);
+            let _ = clone.shutdown(Shutdown::Both);
+            return Err(Problem::Cancelled);
+        }
+        state.socket = Some(clone);
+        Ok(())
+    }
+}
+
+impl Drop for SocketWorker {
+    fn drop(&mut self) {
+        self.0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .socket
+            .take();
+    }
+}
+
+const MAX_LINE: usize = 32_768;
+
+fn reply_line(reader: &mut impl BufRead) -> Result<Option<String>, Problem> {
+    let mut line = Vec::new();
+    let read = reader
+        .by_ref()
+        .take(MAX_LINE as u64 + 1)
+        .read_until(b'\n', &mut line)
+        .map_err(lost)?;
+    if read == 0 {
+        return Ok(None);
+    }
+    if line.len() > MAX_LINE {
+        return Err(Problem::Failed);
+    }
+    String::from_utf8(line)
+        .map(Some)
+        .map_err(|_| Problem::Failed)
+}
+
+async fn streaming(
+    pcm: Vec<u8>,
+    mut report: impl FnMut(Stage) + Send + 'static,
+    socket: SharedSocket,
+) -> Result<Transcript, Problem> {
+    let path = streaming_socket().ok_or(Problem::Offline)?;
+    tokio::task::spawn_blocking(move || {
+        let cancel = SocketWorker(socket.clone());
+        let mut socket = UnixStream::connect(path).map_err(lost)?;
+        cancel.register(&socket)?;
+        socket
+            .set_read_timeout(Some(Duration::from_secs(120)))
+            .map_err(lost)?;
+        socket
+            .set_write_timeout(Some(Duration::from_secs(120)))
+            .map_err(lost)?;
+        let seconds = pcm.len().div_ceil(32_000).clamp(1, sound::SECONDS as usize) as u8;
+        let length = u32::try_from(pcm.len()).map_err(|_| Problem::TooLong)?;
+        let mut request = vec![b'b', seconds];
+        request.extend_from_slice(&length.to_le_bytes());
+        socket.write_all(&request).map_err(lost)?;
+        socket.write_all(&pcm).map_err(lost)?;
+        drop(pcm);
+        socket.shutdown(Shutdown::Write).map_err(lost)?;
+        report(Stage::Running);
+        let mut reader = BufReader::new(socket);
+        let mut complete = None;
+        while let Some(mut line) = reply_line(&mut reader)? {
+            if line.ends_with('\n') {
+                line.pop();
+                if line.ends_with('\r') {
+                    line.pop();
+                }
+            }
+            let (kind, value) = line.split_once('\t').ok_or(Problem::Failed)?;
+            match kind {
+                "partial" => {}
+                "transcribing" => report(Stage::Running),
+                "final" => {
+                    complete = Some(Transcript::new(value.trim().to_owned())?);
+                    break;
+                }
+                "error" => {
+                    return Err(if value.contains("busy") {
+                        Problem::Busy
+                    } else {
+                        Problem::Failed
+                    });
+                }
+                _ => return Err(Problem::Failed),
+            }
+        }
+        cancel
+            .0
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .socket
+            .take();
+        complete.ok_or(Problem::Offline)
+    })
+    .await
+    .map_err(lost)?
 }
 
 fn map_error(e: enzui_ai::Error) -> Problem {
@@ -114,8 +286,19 @@ fn progress(p: enzui_ai::Progress) -> Stage {
 
 pub(crate) async fn transcribe(
     take: Take,
-    mut report: impl FnMut(Stage),
+    mut report: impl FnMut(Stage) + Send + 'static,
 ) -> Result<Transcript, Problem> {
+    let pcm = sound::pcm(take).await?;
+    if streaming_socket().is_some() {
+        let socket = SharedSocket::default();
+        let _cancel = CancelSocket(socket.clone());
+        return timeout(
+            Duration::from_millis(120_000),
+            streaming(pcm, report, socket),
+        )
+        .await
+        .map_err(|_| Problem::Timeout)?;
+    }
     let service = connect().await?;
     let action = async {
         let bus = DBusProxy::new(&service.conn).await.map_err(lost)?;
@@ -123,7 +306,6 @@ pub(crate) async fn transcribe(
             .receive_name_owner_changed_with_args(&[(0, enzui_ai::BUS_NAME)])
             .await
             .map_err(lost)?;
-        let pcm = sound::pcm(take).await?;
         if !service.limits.permits(pcm.len() as u64) {
             return Err(Problem::TooLong);
         }
@@ -223,6 +405,140 @@ mod tests {
         c.version = 2;
         assert!(ready(&data).is_err());
     }
+    #[test]
+    fn cancelling_the_socket_guard_wakes_a_blocked_reader() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("speech.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut request = [0; 6];
+            std::io::Read::read_exact(&mut stream, &mut request).unwrap();
+            let mut pcm = vec![0; 4];
+            std::io::Read::read_exact(&mut stream, &mut pcm).unwrap();
+            let mut reply = [0; 1];
+            let _ = std::io::Read::read(&mut stream, &mut reply);
+        });
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let cancelled = runtime.block_on(async {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let socket = SharedSocket::default();
+            let _cancel = CancelSocket(socket.clone());
+            let request =
+                STREAMING_SOCKET.scope(path, streaming(vec![1, 0, 2, 0], |_| {}, socket.clone()));
+            let waiting = tokio::spawn(super::super::until_cancelled(rx, request));
+            while socket.lock().unwrap().socket.is_none() {
+                tokio::task::yield_now().await;
+            }
+            tx.send(()).unwrap();
+            waiting.await.unwrap().is_none()
+        });
+        assert!(cancelled);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cancelling_a_non_reading_server_interrupts_the_saved_audio_upload() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("speech.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (stream, _) = listener.accept().unwrap();
+            let mut byte = [0];
+            let _ = (&stream).read(&mut byte);
+        });
+        let runtime = tokio::runtime::Builder::new_multi_thread()
+            .enable_all()
+            .build()
+            .unwrap();
+        let cancelled = runtime.block_on(async {
+            let (tx, rx) = tokio::sync::oneshot::channel();
+            let socket = SharedSocket::default();
+            let _cancel = CancelSocket(socket.clone());
+            let request =
+                STREAMING_SOCKET.scope(path, streaming(vec![0; 1_920_000], |_| {}, socket.clone()));
+            let waiting = tokio::spawn(super::super::until_cancelled(rx, request));
+            while socket.lock().unwrap().socket.is_none() {
+                tokio::task::yield_now().await;
+            }
+            tx.send(()).unwrap();
+            waiting.await.unwrap().is_none()
+        });
+        assert!(cancelled);
+        server.join().unwrap();
+    }
+
+    #[test]
+    fn cancelling_during_upload_wakes_the_worker_and_late_registration_is_rejected() {
+        let (mut blocked, mut peer) = UnixStream::pair().unwrap();
+        let shared = SharedSocket::default();
+        let worker = SocketWorker(shared.clone());
+        worker.register(&blocked).unwrap();
+        let cancel = CancelSocket(shared.clone());
+        let finished = std::thread::spawn(move || {
+            let payload = vec![0; 4096];
+            blocked
+                .set_write_timeout(Some(Duration::from_secs(120)))
+                .unwrap();
+            blocked.write_all(&payload).unwrap_err()
+        });
+        drop(cancel);
+        finished.join().unwrap();
+        let mut byte = [0];
+        assert_eq!(peer.read(&mut byte).unwrap(), 0);
+
+        let shared = SharedSocket::default();
+        drop(CancelSocket(shared.clone()));
+        let worker = SocketWorker(shared.clone());
+        let (socket, _) = UnixStream::pair().unwrap();
+        assert_eq!(worker.register(&socket), Err(Problem::Cancelled));
+    }
+
+    #[test]
+    fn transcript_lines_stop_at_the_bound_without_a_newline() {
+        let oversized = vec![b'x'; MAX_LINE + 1];
+        let mut reader = BufReader::new(oversized.as_slice());
+        assert_eq!(reply_line(&mut reader), Err(Problem::Failed));
+        let mut reader = BufReader::new(b"final\tbounded".as_slice());
+        assert_eq!(
+            reply_line(&mut reader).unwrap().as_deref(),
+            Some("final\tbounded")
+        );
+    }
+
+    #[test]
+    fn saved_audio_streams_to_the_resident_service_without_a_microphone() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("speech.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            let mut header = [0u8; 6];
+            std::io::Read::read_exact(&mut stream, &mut header).unwrap();
+            assert_eq!(&header[..2], &[b'b', 1]);
+            let length = u32::from_le_bytes(header[2..].try_into().unwrap()) as usize;
+            let mut pcm = vec![0; length];
+            std::io::Read::read_exact(&mut stream, &mut pcm).unwrap();
+            assert_eq!(pcm, vec![1, 0, 2, 0]);
+            stream
+                .write_all(b"transcribing\t\npartial\tDraft\nfinal\tFinal words\n")
+                .unwrap();
+        });
+        let result = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .unwrap()
+            .block_on(STREAMING_SOCKET.scope(path, async {
+                let cancel = CancelSocket(SharedSocket::default());
+                streaming(vec![1, 0, 2, 0], |_| {}, cancel.0.clone()).await
+            }));
+        server.join().unwrap();
+        assert_eq!(result.unwrap().plain(), "Final words");
+    }
+
     #[test]
     fn private_errors_never_echo_raw_diagnostics() {
         assert_eq!(map_error(enzui_ai::Error::Denied), Problem::Denied);

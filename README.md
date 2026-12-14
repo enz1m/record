@@ -12,7 +12,7 @@ With the [enzimOS remote](https://flatpak.enzim.dev/) configured, run `flatpak i
 
 Camera and microphone input starts only on request. Record saves media in Record subfolders of Pictures, Videos and Music. Optional transcription sends a saved voice take to the local enzimOS AI service after confirmation. No network access is required.
 
-Video starts silent. Enable the microphone before recording if you want sound. Pausing keeps inputs open. Stop or discard to release them. Camera access uses the desktop camera portal and PipeWire. The Flatpak uses WebM and PulseAudio. The app opens only the selected camera and does not capture the screen. The native build can also use ALSA and H.264 with a suitable FFmpeg build. Transcription requires a supported desktop session and a ready local model. It accepts voice takes up to one minute.
+Video starts silent. Enable the microphone before recording if you want sound. Pausing keeps inputs open. Stop or discard to release them. Camera access uses the desktop camera portal and PipeWire. The Flatpak uses WebM and PulseAudio. The app opens only the selected camera and does not capture the screen. The native build can also use ALSA and H.264 with a suitable FFmpeg build. Transcription uses the resident Voice Typing speech service when available, with the desktop AI transcription service as fallback. It accepts voice takes up to one minute and does not open the microphone while transcribing a saved take.
 
 ## Build and run
 
