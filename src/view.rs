@@ -1159,6 +1159,9 @@ fn transcript(a: &Record) -> El<'_> {
         ]
         .spacing(9)
         .into(),
+        Page::Error(error @ crate::speech::Problem::UpdateRequired) => {
+            text(error.label()).size(17.).into()
+        }
         Page::Error(error) => column![
             heading(tr("record-no-transcript"), 19.),
             text(error.label()).size(15.)

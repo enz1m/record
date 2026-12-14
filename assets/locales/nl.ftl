@@ -126,6 +126,7 @@ problem-storage-hint = Controleer de vrije ruimte en toegang tot je mediamappen.
 problem-empty-title = Opname te kort
 problem-empty-hint = Wacht op de opname-indicator voordat je stopt.
 problem-timeout-title = Apparaat reageert niet meer
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = Lokale transcriptie is niet beschikbaar. Controleer de AI-instellingen van je bureaublad.
 speech-denied = Toestemming is niet verleend. Je opname is ongewijzigd.
 speech-too-long = Deze opname overschrijdt de limiet van het lokale spraakmodel.

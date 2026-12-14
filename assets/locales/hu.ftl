@@ -126,6 +126,7 @@ problem-storage-hint = Ellenőrizze a szabad helyet és a médiamappák elérés
 problem-empty-title = Túl rövid felvétel
 problem-empty-hint = Leállítás előtt várja meg a rögzítésjelzőt.
 problem-timeout-title = Az eszköz nem válaszol
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = A helyi átírás nem érhető el. Ellenőrizze az asztal AI-beállításait.
 speech-denied = Az engedély nem került megadásra. A felvétel változatlan maradt.
 speech-too-long = Ez a felvétel meghaladja a helyi beszédmodell korlátját.

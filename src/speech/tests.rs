@@ -209,6 +209,9 @@ fn narrow_controls_and_both_themes_remain_visible() {
         visible(&a, &["done", "transcribe-now"]);
         click(&mut a, "transcribe-now");
         visible(&a, &["done"]);
+        answer(&mut a, Reply::Finished(Err(Problem::UpdateRequired)));
+        visible(&a, &["done", "transcribe-now"]);
+        click(&mut a, "transcribe-now");
         answer(
             &mut a,
             Reply::Finished(Transcript::new("Very long phrase. ".repeat(400))),

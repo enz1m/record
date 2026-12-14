@@ -126,6 +126,7 @@ problem-storage-hint = Verifique o espaço livre e o acesso às suas pastas de m
 problem-empty-title = Gravação muito curta
 problem-empty-hint = Aguarde o indicador de gravação antes de parar.
 problem-timeout-title = O dispositivo parou de responder
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = A transcrição local está indisponível. Verifique as configurações de IA da sua área de trabalho.
 speech-denied = A permissão não foi concedida. Sua gravação não foi alterada.
 speech-too-long = Esta gravação excede o limite do modelo de voz local.

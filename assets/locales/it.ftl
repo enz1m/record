@@ -126,6 +126,7 @@ problem-storage-hint = Controlla lo spazio libero e l’accesso alle cartelle mu
 problem-empty-title = Ripresa troppo breve
 problem-empty-hint = Attendi l’indicatore di registrazione prima di fermarti.
 problem-timeout-title = Il dispositivo non risponde più
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = Trascrizione locale non disponibile. Controlla le impostazioni IA del desktop.
 speech-denied = Autorizzazione non concessa. La registrazione non è cambiata.
 speech-too-long = Questa ripresa supera il limite del modello vocale locale.
