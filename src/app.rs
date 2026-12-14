@@ -95,7 +95,7 @@ pub struct Record {
     pub chrome: bool,
     pub fullscreen: bool,
     pub reduced: bool,
-    pub notice: Option<&'static str>,
+    pub notice: Option<String>,
     pub quitting: bool,
     #[cfg(test)]
     pub substitute: Option<(Input, PathBuf)>,
@@ -221,7 +221,7 @@ impl Record {
     }
     fn signal(&mut self, c: Control) -> bool {
         if !self.session.as_ref().is_some_and(|s| s.send(c)) {
-            self.notice = Some("Wait for the current action, then retry.");
+            self.notice = Some(crate::i18n::tr("record-wait-action"));
             return false;
         }
         match c {
@@ -316,7 +316,7 @@ impl Record {
             .as_deref()
             .is_some_and(|p| self.prefs.save(p).is_err())
         {
-            self.notice = Some("Settings apply to this session only.")
+            self.notice = Some(crate::i18n::tr("record-settings-session"))
         }
     }
     fn switch(&mut self, mode: Mode) -> Task<Msg> {
@@ -542,7 +542,7 @@ impl Record {
                         self.snapshot.phase = Phase::Opening;
                     } else {
                         self.prefs.blur = !self.prefs.blur;
-                        self.notice = Some("Wait for the current action, then retry.");
+                        self.notice = Some(crate::i18n::tr("record-wait-action"));
                         persist = false;
                     }
                 }
@@ -562,9 +562,7 @@ impl Record {
             Msg::Recovery if phase == Phase::Error => {
                 return self.open(self.snapshot.recovery.clone());
             }
-            Msg::OpenFailed => {
-                self.notice = Some("Couldn’t open the file. Check your desktop’s default app.")
-            }
+            Msg::OpenFailed => self.notice = Some(crate::i18n::tr("record-open-failed")),
             _ => {}
         }
         if persist {

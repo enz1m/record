@@ -2,7 +2,27 @@
 Type=Application
 Name=Record
 GenericName=Camera and Voice Recorder
+GenericName[ar]=مسجل الكاميرا والصوت
+GenericName[de]=Kamera- und Sprachrekorder
+GenericName[es]=Grabadora de cámara y voz
+GenericName[fr]=Enregistreur photo et vocal
+GenericName[hu]=Kamera- és hangrögzítő
+GenericName[it]=Registratore foto e vocale
+GenericName[nl]=Camera- en spraakrecorder
+GenericName[pl]=Rejestrator aparatu i głosu
+GenericName[pt_BR]=Gravador de câmera e voz
+GenericName[sv]=Kamera- och röstinspelare
 Comment=Take photos and record webcam video or a voice memo
+Comment[ar]=التقط الصور وسجّل فيديو بكاميرا الويب أو مذكرة صوتية
+Comment[de]=Fotos aufnehmen und Webcam-Videos oder Sprachnotizen aufzeichnen
+Comment[es]=Toma fotos y graba vídeo con la cámara web o notas de voz
+Comment[fr]=Prendre des photos et enregistrer une vidéo webcam ou un mémo vocal
+Comment[hu]=Fényképek készítése, webkamerás videó vagy hangjegyzet rögzítése
+Comment[it]=Scatta foto e registra video con la webcam o memo vocali
+Comment[nl]=Maak foto’s en neem webcamvideo’s of spraakmemo’s op
+Comment[pl]=Rób zdjęcia i nagrywaj wideo z kamery internetowej lub notatki głosowe
+Comment[pt_BR]=Tire fotos e grave vídeos da webcam ou memos de voz
+Comment[sv]=Ta foton och spela in webbkameravideo eller röstmemon
 Exec=enz-record
 Icon=org.enzimos.Record
 Terminal=false
@@ -14,12 +34,42 @@ Actions=Photo;Video;Voice;
 
 [Desktop Action Photo]
 Name=Photo
+Name[ar]=صورة
+Name[de]=Foto
+Name[es]=Foto
+Name[fr]=Photo
+Name[hu]=Fénykép
+Name[it]=Foto
+Name[nl]=Foto
+Name[pl]=Zdjęcie
+Name[pt_BR]=Foto
+Name[sv]=Foto
 Exec=enz-record --photo
 
 [Desktop Action Video]
 Name=Video
+Name[ar]=فيديو
+Name[de]=Video
+Name[es]=Vídeo
+Name[fr]=Vidéo
+Name[hu]=Videó
+Name[it]=Video
+Name[nl]=Video
+Name[pl]=Wideo
+Name[pt_BR]=Vídeo
+Name[sv]=Video
 Exec=enz-record --video
 
 [Desktop Action Voice]
 Name=Voice
+Name[ar]=صوت
+Name[de]=Sprache
+Name[es]=Voz
+Name[fr]=Voix
+Name[hu]=Hang
+Name[it]=Voce
+Name[nl]=Spraak
+Name[pl]=Głos
+Name[pt_BR]=Voz
+Name[sv]=Röst
 Exec=enz-record --voice

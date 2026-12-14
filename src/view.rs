@@ -1,6 +1,7 @@
 //! The same view function serves the Wayland app and offscreen native tests.
 use crate::{
     app::{Msg, Record, Sheet},
+    i18n::{tr, tr_count, tr_with},
     model::*,
 };
 use enzui_widgets::{
@@ -63,11 +64,12 @@ fn round<'a>(
     a: &Record,
     id: &'static str,
     icon: &str,
-    label: &str,
+    label: impl Into<String>,
     msg: Msg,
     big: bool,
     accent: bool,
 ) -> El<'a> {
+    let label = label.into();
     let overlay = a.overlay();
     let diameter = if big {
         if a.window.height < 390. { 52. } else { 60. }
@@ -107,11 +109,11 @@ fn round<'a>(
         icon_size: if big { 25. } else { 20. },
         ..ButtonSize::Xl.tokens()
     };
-    enz_button(label, msg)
+    enz_button(label.clone(), msg)
         .kind(k)
         .icon(icon)
         .icon_position(ButtonIconPosition::Only)
-        .aria_label(label)
+        .aria_label(label.clone())
         .tooltip(label)
         .tokens(t)
         .size_tokens(geometry)
@@ -137,14 +139,14 @@ fn surface<'a>(content: impl Into<El<'a>>, r: f32) -> El<'a> {
 }
 fn tabs<'a>(a: &Record) -> El<'a> {
     let entries = [
-        ("photo", "Photo", "camera"),
-        ("video", "Video", "video"),
-        ("voice", "Voice", "mic"),
+        ("photo", "record-photo", "camera"),
+        ("video", "record-video", "video"),
+        ("voice", "record-voice", "mic"),
     ];
     let pages = entries
         .iter()
-        .map(|(id, name, icon)| {
-            let p = SwitcherPage::new(*id, *name);
+        .map(|(id, key, icon)| {
+            let p = SwitcherPage::new(*id, tr(key));
             if a.window.width >= 352. {
                 p.with_icon(*icon)
             } else {
@@ -156,7 +158,7 @@ fn tabs<'a>(a: &Record) -> El<'a> {
         .stretch(true)
         .size(TextFieldSize::Sm)
         .tab_id_prefix("record-mode")
-        .aria_label("Recording mode");
+        .aria_label(tr("record-recording-mode"));
     let strip = container(strip)
         .width(Length::Fill.max(356.))
         .padding(if a.overlay() { 4 } else { 0 });
@@ -173,57 +175,57 @@ fn titlebar<'a>(a: &Record) -> El<'a> {
         items.push(ActionItem::icon(
             "record.pause",
             "pause",
-            if a.phase() == Phase::Paused {
-                "Resume"
+            tr(if a.phase() == Phase::Paused {
+                "record-resume"
             } else {
-                "Pause"
-            },
+                "record-pause"
+            }),
             Msg::Pause,
         ));
         items.push(ActionItem::icon(
             "record.finish",
             "square",
-            "Stop and save",
+            tr("record-stop-save"),
             Msg::Primary,
         ));
         items.push(ActionItem::icon(
             "record.discard",
             "trash-2",
-            "Discard take…",
+            tr("record-discard-take"),
             Msg::Cancel,
         ));
     } else if !a.phase().busy() && a.sheet == Sheet::Main {
         items.push(ActionItem::icon(
             "record.settings",
             "settings",
-            "Settings",
+            tr("record-settings"),
             Msg::Sheet(Sheet::Settings),
         ));
         items.push(ActionItem::icon(
             "record.recent",
             "folder-open",
-            "Recent takes",
+            tr("record-recent-takes"),
             Msg::Sheet(Sheet::Recent),
         ));
         items.push(ActionItem::icon(
             "record.keys",
             "keyboard",
-            "Keyboard shortcuts",
+            tr("record-keyboard-shortcuts"),
             Msg::Sheet(Sheet::Help),
         ));
     }
     items.push(ActionItem::icon(
         "record.fullscreen",
         "maximize",
-        if a.fullscreen {
-            "Leave fullscreen"
+        tr(if a.fullscreen {
+            "record-leave-fullscreen"
         } else {
-            "Fullscreen"
-        },
+            "record-fullscreen"
+        }),
         Msg::Fullscreen,
     ));
     enz_title_bar()
-        .title("Record")
+        .title(tr("record-record"))
         .actions(items, Msg::Menu)
         .action_inline_limit(0)
         .overflow_open(a.menu)
@@ -270,7 +272,7 @@ fn body(a: &Record) -> El<'_> {
         return camera(a);
     }
     let mut rows = column![].height(Fill).width(Fill).spacing(10);
-    if let Some(note) = a.notice {
+    if let Some(note) = &a.notice {
         rows = rows.push(muted(note))
     }
     if phase == Phase::Off || phase == Phase::Error {
@@ -292,16 +294,21 @@ fn body(a: &Record) -> El<'_> {
         .into()
 }
 fn busy<'a>(phase: Phase) -> El<'a> {
-    let text = if phase == Phase::Saving {
-        "Saving take…"
+    let text = tr(if phase == Phase::Saving {
+        "record-saving"
     } else {
-        "Connecting…"
-    };
+        "record-connecting"
+    });
     let mut center = column![heading(text, 18.)]
         .align_x(Alignment::Center)
         .spacing(16);
     if phase == Phase::Opening {
-        center = center.push(action("Cancel", "cancel", Msg::Cancel, Kind::Primary))
+        center = center.push(action(
+            tr("record-cancel"),
+            "cancel",
+            Msg::Cancel,
+            Kind::Primary,
+        ))
     }
     container(center).center(Fill).into()
 }
@@ -321,7 +328,7 @@ fn failure<'a>(a: &Record, e: Problem) -> El<'a> {
     .width(Length::Fill.max(324.));
     if a.snapshot.recovery.is_some() {
         center = center.push(action(
-            "Show recovery folder",
+            tr("record-show-recovery"),
             "recover",
             Msg::Recovery,
             Kind::Primary,
@@ -330,12 +337,17 @@ fn failure<'a>(a: &Record, e: Problem) -> El<'a> {
     center = center.push(
         row![
             action(
-                "Settings",
+                tr("record-settings"),
                 "settings",
                 Msg::Sheet(Sheet::Settings),
                 Kind::Primary
             ),
-            action("Try again", "primary", Msg::Primary, Kind::Accent)
+            action(
+                tr("record-try-again"),
+                "primary",
+                Msg::Primary,
+                Kind::Accent
+            )
         ]
         .spacing(10),
     );
@@ -354,19 +366,24 @@ fn failure<'a>(a: &Record, e: Problem) -> El<'a> {
     .into_element()
 }
 fn camera_off<'a>(a: &Record) -> El<'a> {
-    let hint = if a.mode == Mode::Photo {
-        "Photo preview · microphone off"
+    let hint = tr(if a.mode == Mode::Photo {
+        "record-photo-preview"
     } else {
-        "Video preview · microphone off"
-    };
+        "record-video-preview"
+    });
     let content = column![
         enz_icon("camera")
             .size(if a.window.height > 400. { 46. } else { 34. })
             .tint_theme_accent()
             .into_element(),
-        heading("Camera off", 22.),
+        heading(tr("record-camera-off"), 22.),
         muted(hint),
-        action("Turn on camera", "primary", Msg::Primary, Kind::Accent)
+        action(
+            tr("record-turn-on-camera"),
+            "primary",
+            Msg::Primary,
+            Kind::Accent
+        )
     ]
     .spacing(12)
     .align_x(Alignment::Center);
@@ -394,17 +411,32 @@ fn status<'a>(a: &Record) -> El<'a> {
     let phase = a.phase();
     if phase.active() {
         let paused = phase == Phase::Paused;
-        let mark = if paused { "Paused" } else { "REC" };
-        let mic = if a.mic { " · Mic on" } else { " · Silent" };
+        let mark = tr(if paused {
+            "record-paused"
+        } else {
+            "record-recording"
+        });
+        let mic = tr(if a.mic {
+            "record-mic-on"
+        } else {
+            "record-silent"
+        });
         let content = row![
             text("●").size(14).color(if paused {
                 Color::from_rgb8(255, 196, 75)
             } else {
                 Color::from_rgb8(255, 83, 92)
             }),
-            text(format!("{mark}  {}{mic}", display_time(a.snapshot.ms)))
-                .size(14)
-                .color(Color::WHITE)
+            text(tr_with(
+                "record-status",
+                &[
+                    ("mark", &mark),
+                    ("time", &display_time(a.snapshot.ms)),
+                    ("mic", &mic),
+                ],
+            ))
+            .size(14)
+            .color(Color::WHITE)
         ]
         .align_y(Alignment::Center)
         .spacing(6);
@@ -419,29 +451,36 @@ fn status<'a>(a: &Record) -> El<'a> {
             .into();
     }
     if phase == Phase::Saved {
-        return pill(format!("{} saved", a.mode.name()));
+        return pill(tr_with("record-saved", &[("mode", &a.mode.name())]));
     }
     if phase == Phase::Saving {
-        return pill("Saving take…");
+        return pill(tr("record-saving"));
     }
     if phase == Phase::Opening {
-        return pill("Connecting…");
+        return pill(tr("record-connecting"));
     }
     if a.mode == Mode::Video {
-        return enz_button(if a.mic { "Mic on" } else { "Mic off" }, Msg::Mic)
-            .icon(if a.mic { "mic" } else { "mic-off" })
-            .aria_label(if a.mic {
-                "Turn off video audio"
+        return enz_button(
+            tr(if a.mic {
+                "record-mic-on"
             } else {
-                "Include microphone on record"
-            })
-            .id(Id::new("mic"))
-            .size(ButtonSize::Lg)
-            .kind(if a.mic { Kind::Accent } else { Kind::Primary })
-            .into_element();
+                "record-mic-off"
+            }),
+            Msg::Mic,
+        )
+        .icon(if a.mic { "mic" } else { "mic-off" })
+        .aria_label(tr(if a.mic {
+            "record-turn-off-audio"
+        } else {
+            "record-include-mic"
+        }))
+        .id(Id::new("mic"))
+        .size(ButtonSize::Lg)
+        .kind(if a.mic { Kind::Accent } else { Kind::Primary })
+        .into_element();
     }
     if a.prefs.blur {
-        return pill("Center focus");
+        return pill(tr("record-center-focus"));
     }
     Space::new().height(0.).into()
 }
@@ -465,13 +504,13 @@ fn camera<'a>(a: &Record) -> El<'a> {
             a,
             "primary",
             if photo { "camera" } else { "video" },
-            if photo {
-                "Take photo"
+            tr(if photo {
+                "record-take-photo"
             } else if a.mic {
-                "Record video and microphone"
+                "record-record-video-mic"
             } else {
-                "Record silent video"
-            },
+                "record-record-silent"
+            }),
             Msg::Primary,
             true,
             !photo,
@@ -483,7 +522,7 @@ fn camera<'a>(a: &Record) -> El<'a> {
                         a,
                         "cancel",
                         "camera-off",
-                        "Turn off camera",
+                        tr("record-turn-off-camera"),
                         Msg::Cancel,
                         false,
                         false
@@ -493,11 +532,11 @@ fn camera<'a>(a: &Record) -> El<'a> {
                         a,
                         "blur",
                         if a.prefs.blur { "focus" } else { "aperture" },
-                        if a.prefs.blur {
-                            "Turn off center-focus blur"
+                        tr(if a.prefs.blur {
+                            "record-turn-off-blur"
                         } else {
-                            "Blur around the center"
-                        },
+                            "record-blur-center"
+                        }),
                         Msg::Blur,
                         false,
                         a.prefs.blur
@@ -512,10 +551,15 @@ fn camera<'a>(a: &Record) -> El<'a> {
     } else if phase == Phase::Saved {
         controls = controls.push(saved(a))
     } else if phase == Phase::Opening {
-        controls = controls.push(action("Cancel", "cancel", Msg::Cancel, Kind::Primary))
+        controls = controls.push(action(
+            tr("record-cancel"),
+            "cancel",
+            Msg::Cancel,
+            Kind::Primary,
+        ))
     }
     let mut top = column![status(a)].spacing(4).align_x(Alignment::Center);
-    if let Some(note) = a.notice {
+    if let Some(note) = &a.notice {
         top = top.push(pill(note))
     }
     let inset = shell_tokens().titlebar_height + enzui_theme::text_scale::ui_px(16.);
@@ -533,7 +577,7 @@ fn transport<'a>(a: &Record) -> El<'a> {
             a,
             "cancel",
             "trash-2",
-            "Discard take…",
+            tr("record-discard-take"),
             Msg::Cancel,
             false,
             false
@@ -542,7 +586,7 @@ fn transport<'a>(a: &Record) -> El<'a> {
             a,
             "primary",
             "square",
-            "Stop and save",
+            tr("record-stop-save"),
             Msg::Primary,
             true,
             true
@@ -551,7 +595,11 @@ fn transport<'a>(a: &Record) -> El<'a> {
             a,
             "pause",
             if paused { "play" } else { "pause" },
-            if paused { "Resume" } else { "Pause" },
+            tr(if paused {
+                "record-resume"
+            } else {
+                "record-pause"
+            }),
             Msg::Pause,
             false,
             false
@@ -567,22 +615,22 @@ fn saved<'a>(a: &Record) -> El<'a> {
             a,
             "reveal",
             "folder-open",
-            "Show in folder",
+            tr("record-show-folder"),
             Msg::Reveal,
             false,
             false
         ),
         action(
-            if a.mode == Mode::Photo {
-                "Open photo"
+            tr(if a.mode == Mode::Photo {
+                "record-open-photo"
             } else {
-                "Play take"
-            },
+                "record-play-take"
+            }),
             "open",
             Msg::Open(0),
             Kind::Accent
         ),
-        action("New", "primary", Msg::Primary, Kind::Primary)
+        action(tr("record-new"), "primary", Msg::Primary, Kind::Primary)
     ]
     .align_y(Alignment::Center)
     .spacing(9);
@@ -644,12 +692,12 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
     }
     let compact = a.window.height < 410.;
     let duration = display_time(a.snapshot.ms);
-    let label = match phase {
-        Phase::Recording => "Recording",
-        Phase::Paused => "Paused · input still on",
-        Phase::Saved => "Voice saved",
-        _ => "Microphone off",
-    };
+    let label = tr(match phase {
+        Phase::Recording => "record-recording",
+        Phase::Paused => "record-paused-input",
+        Phase::Saved => "record-voice-saved",
+        _ => "record-microphone-off",
+    });
     let title = text(duration)
         .size(if compact { 30. } else { 42. })
         .font(Font {
@@ -663,19 +711,22 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
         .and_then(|s| s.path.extension())
         .and_then(|s| s.to_str())
         .unwrap_or_else(|| a.prefs.ext(Mode::Voice));
-    let label = text(format!("{label}  ·  {}", ext.to_uppercase()))
-        .size(14.)
-        .style(move |t| text::Style {
-            color: Some(if phase == Phase::Recording {
-                if palette(t).is_dark() {
-                    Color::from_rgb8(255, 110, 120)
-                } else {
-                    red()
-                }
+    let label = text(tr_with(
+        "record-voice-label",
+        &[("label", &label), ("format", &ext.to_uppercase())],
+    ))
+    .size(14.)
+    .style(move |t| text::Style {
+        color: Some(if phase == Phase::Recording {
+            if palette(t).is_dark() {
+                Color::from_rgb8(255, 110, 120)
             } else {
-                palette(t).text_muted
-            }),
-        });
+                red()
+            }
+        } else {
+            palette(t).text_muted
+        }),
+    });
     let head = column![title, label].spacing(3).align_x(Alignment::Center);
     let intro: El<'_> = if phase == Phase::Off {
         container(
@@ -683,7 +734,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
                 enz_icon("audio-lines")
                     .size(if compact { 40. } else { 58. })
                     .into_element(),
-                muted("Start a voice recording")
+                muted(tr("record-start-voice"))
             ]
             .spacing(8)
             .align_x(Alignment::Center),
@@ -706,7 +757,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
             column![
                 saved(a),
                 action(
-                    "Transcribe locally",
+                    tr("record-transcribe-local"),
                     "transcribe",
                     Msg::ShowTranscript(0),
                     Kind::Ghost
@@ -723,7 +774,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
             a,
             "primary",
             "mic",
-            "Start voice recording",
+            tr("record-start-voice-action"),
             Msg::Primary,
             true,
             true,
@@ -737,7 +788,13 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
         .padding([if compact { 2. } else { 14. }, 4.]);
     container(spaced).center(Fill).into()
 }
-fn settings_choice<'a>(label: &'static str, id: &'static str, msg: Msg, selected: bool) -> El<'a> {
+fn settings_choice<'a>(
+    label: impl Into<String>,
+    id: &'static str,
+    msg: Msg,
+    selected: bool,
+) -> El<'a> {
+    let label = label.into();
     enz_button(label, msg)
         .id(Id::new(id))
         .size_tokens(ButtonSizeTokens {
@@ -772,9 +829,15 @@ fn settings<'a>(a: &Record) -> El<'a> {
         row![
             heading(label, 15.),
             Space::new().width(Fill),
-            enz_button(if on { "On" } else { "Off" }, msg)
+            enz_button(tr(if on { "record-on" } else { "record-off" }), msg)
                 .id(Id::new(id))
-                .aria_label(format!("{label}: {}", if on { "On" } else { "Off" }))
+                .aria_label(tr_with(
+                    "record-toggle-label",
+                    &[
+                        ("label", label),
+                        ("state", &tr(if on { "record-on" } else { "record-off" })),
+                    ],
+                ))
                 .size(ButtonSize::Lg)
                 .kind(if on { Kind::Accent } else { Kind::Primary })
                 .selected(on)
@@ -782,27 +845,111 @@ fn settings<'a>(a: &Record) -> El<'a> {
         ]
         .align_y(Alignment::Center)
     };
-    let mut rows=column![
-    heading("Photo format",15.),
-    row![opts("JPEG","jpeg",Msg::Photo(Photo::Jpeg),p.photo==Photo::Jpeg),opts("PNG","png",Msg::Photo(Photo::Png),p.photo==Photo::Png)].spacing(6),
-    heading("Video format",15.),
-if sandboxed(){ muted("WebM · VP8") } else { row![opts("MP4 · H.264","mp4",Msg::Video(Video::Mp4),p.video==Video::Mp4),opts("WebM · VP8","webm",Msg::Video(Video::Webm),p.video==Video::Webm)].spacing(6).into() },
-    heading("Voice format",15.),
-    row![opts("WAV","wav",Msg::Audio(Audio::Wav),p.audio==Audio::Wav),opts("FLAC","flac",Msg::Audio(Audio::Flac),p.audio==Audio::Flac),opts("Opus","opus",Msg::Audio(Audio::Opus),p.audio==Audio::Opus)].spacing(6),
-    toggle("Center-focus blur","blur",p.blur,Msg::Blur),
-    muted("Softens the edges, not people. Keep your subject in the center. Preview and output use the same effect."),
-    heading("Camera size",15.),
-    row![opts("640 × 480","sd",Msg::Resolution(Resolution::Standard),p.resolution==Resolution::Standard),opts("1280 × 720","hd",Msg::Resolution(Resolution::Hd),p.resolution==Resolution::Hd)].spacing(6),
-    muted("24 fps. Preview fills the window; the file keeps the whole selected frame. HD requires camera support."),
-    heading("Camera · /dev/video",15.),devices,
-    heading("Audio input",15.),
-if sandboxed(){ muted("PulseAudio / PipeWire") } else { row![opts("Pulse / PipeWire","pulse",Msg::Device(Device::Pulse),p.device==Device::Pulse),opts("ALSA","alsa",Msg::Device(Device::Alsa),p.device==Device::Alsa)].spacing(6).into() },
-    muted("Default input, mono at 48 kHz. Video starts silent unless you enable Mic in the preview."),
-    toggle("Keep titlebar visible","motion",a.reduced,Msg::Reduce),
-    muted("Photos, videos and voice takes go to the Record folder in Pictures, Videos and Music respectively."),
-    muted("Pause stops writing. Inputs stay on until you stop or discard the take.")
- ].spacing(10).width(Fill);
-    if let Some(note) = a.notice {
+    let mut rows = column![
+        heading(tr("record-photo-format"), 15.),
+        row![
+            opts(
+                "JPEG",
+                "jpeg",
+                Msg::Photo(Photo::Jpeg),
+                p.photo == Photo::Jpeg
+            ),
+            opts("PNG", "png", Msg::Photo(Photo::Png), p.photo == Photo::Png)
+        ]
+        .spacing(6),
+        heading(tr("record-video-format"), 15.),
+        if sandboxed() {
+            muted("WebM · VP8")
+        } else {
+            row![
+                opts(
+                    "MP4 · H.264",
+                    "mp4",
+                    Msg::Video(Video::Mp4),
+                    p.video == Video::Mp4
+                ),
+                opts(
+                    "WebM · VP8",
+                    "webm",
+                    Msg::Video(Video::Webm),
+                    p.video == Video::Webm
+                )
+            ]
+            .spacing(6)
+            .into()
+        },
+        heading(tr("record-voice-format"), 15.),
+        row![
+            opts("WAV", "wav", Msg::Audio(Audio::Wav), p.audio == Audio::Wav),
+            opts(
+                "FLAC",
+                "flac",
+                Msg::Audio(Audio::Flac),
+                p.audio == Audio::Flac
+            ),
+            opts(
+                "Opus",
+                "opus",
+                Msg::Audio(Audio::Opus),
+                p.audio == Audio::Opus
+            )
+        ]
+        .spacing(6),
+        toggle(&tr("record-blur-title"), "blur", p.blur, Msg::Blur),
+        muted(tr("record-blur-hint")),
+        heading(tr("record-camera-size"), 15.),
+        row![
+            opts(
+                "640 × 480",
+                "sd",
+                Msg::Resolution(Resolution::Standard),
+                p.resolution == Resolution::Standard
+            ),
+            opts(
+                "1280 × 720",
+                "hd",
+                Msg::Resolution(Resolution::Hd),
+                p.resolution == Resolution::Hd
+            )
+        ]
+        .spacing(6),
+        muted(tr("record-camera-size-hint")),
+        heading(tr("record-camera-device"), 15.),
+        devices,
+        heading(tr("record-audio-input"), 15.),
+        if sandboxed() {
+            muted("PulseAudio / PipeWire")
+        } else {
+            row![
+                opts(
+                    "Pulse / PipeWire",
+                    "pulse",
+                    Msg::Device(Device::Pulse),
+                    p.device == Device::Pulse
+                ),
+                opts(
+                    "ALSA",
+                    "alsa",
+                    Msg::Device(Device::Alsa),
+                    p.device == Device::Alsa
+                )
+            ]
+            .spacing(6)
+            .into()
+        },
+        muted(tr("record-audio-hint")),
+        toggle(
+            &tr("record-keep-titlebar"),
+            "motion",
+            a.reduced,
+            Msg::Reduce
+        ),
+        muted(tr("record-media-folders")),
+        muted(tr("record-pause-hint"))
+    ]
+    .spacing(10)
+    .width(Fill);
+    if let Some(note) = &a.notice {
         rows = rows.push(muted(note))
     }
     rows.into()
@@ -812,18 +959,23 @@ fn sheet(a: &Record) -> El<'_> {
         return transcript(a);
     }
     if a.sheet == Sheet::Confirm {
-        let title = if a.quitting {
-            "Before you quit"
+        let title = tr(if a.quitting {
+            "record-before-quit"
         } else {
-            "Discard this take?"
-        };
+            "record-discard-title"
+        });
         let body = column![
             heading(title, 23.),
-            muted("Discarding removes this unsaved recording."),
+            muted(tr("record-discard-hint")),
             row![
-                action("Keep", "keep", Msg::Keep, Kind::Primary),
-                action("Save", "primary", Msg::Primary, Kind::Accent),
-                action("Discard", "discard", Msg::Discard, Kind::Destructive)
+                action(tr("record-keep"), "keep", Msg::Keep, Kind::Primary),
+                action(tr("record-save"), "primary", Msg::Primary, Kind::Accent),
+                action(
+                    tr("record-discard"),
+                    "discard",
+                    Msg::Discard,
+                    Kind::Destructive
+                )
             ]
             .spacing(7)
         ]
@@ -831,23 +983,23 @@ fn sheet(a: &Record) -> El<'_> {
         .align_x(Alignment::Center);
         return container(container(body).padding(12)).center(Fill).into();
     }
-    let caption = match a.sheet {
-        Sheet::Settings => "Settings",
-        Sheet::Recent => "Recent takes",
-        _ => "Keyboard shortcuts",
-    };
+    let caption = tr(match a.sheet {
+        Sheet::Settings => "record-settings",
+        Sheet::Recent => "record-recent-takes",
+        _ => "record-keyboard-shortcuts",
+    });
     let header = row![
         heading(caption, 18.),
         Space::new().width(Fill),
-        action("Done", "done", Msg::Back, Kind::Ghost)
+        action(tr("record-done"), "done", Msg::Back, Kind::Ghost)
     ]
     .align_y(Alignment::Center);
     let inner: El<'_> = match a.sheet {
         Sheet::Settings => settings(a),
         Sheet::Recent => {
-            let mut list = column![muted("This session · select a take to open it")].spacing(12);
+            let mut list = column![muted(tr("record-session-hint"))].spacing(12);
             if a.recent.is_empty() {
-                list = list.push(heading("No takes yet", 19.))
+                list = list.push(heading(tr("record-no-takes"), 19.))
             }
             for (i, t) in a.recent.iter().enumerate() {
                 let title = t
@@ -857,15 +1009,21 @@ fn sheet(a: &Record) -> El<'_> {
                     .to_string_lossy()
                     .into_owned();
                 let sub = if t.mode == Mode::Photo {
-                    "Photo".into()
+                    tr("record-photo")
                 } else {
-                    format!("{} · {}", t.mode.name(), display_time(t.duration))
+                    tr_with(
+                        "record-take-detail",
+                        &[
+                            ("mode", &t.mode.name()),
+                            ("time", &display_time(t.duration)),
+                        ],
+                    )
                 };
                 list = list.push(
                     row![
                         column![heading(title, 14.), muted(sub)].width(Fill),
-                        enz_button("Open", Msg::Open(i))
-                            .aria_label(format!("Open take {}", i + 1))
+                        enz_button(tr("record-open"), Msg::Open(i))
+                            .aria_label(tr_count("record-open-take", i + 1))
                             .id(Id::from(format!("open-{i}")))
                             .size(ButtonSize::Lg)
                             .into_element()
@@ -875,8 +1033,8 @@ fn sheet(a: &Record) -> El<'_> {
                 );
                 if a.mode == Mode::Voice && a.speech.offers(t) {
                     list = list.push(
-                        enz_button("Transcribe locally", Msg::ShowTranscript(i))
-                            .aria_label(format!("Transcribe voice take {} locally", i + 1))
+                        enz_button(tr("record-transcribe-local"), Msg::ShowTranscript(i))
+                            .aria_label(tr_count("record-transcribe-take", i + 1))
                             .id(Id::from(format!("transcribe-{i}")))
                             .kind(Kind::Ghost)
                             .size(ButtonSize::Lg)
@@ -884,7 +1042,7 @@ fn sheet(a: &Record) -> El<'_> {
                     )
                 }
             }
-            if let Some(note) = a.notice {
+            if let Some(note) = &a.notice {
                 list = list.push(muted(note))
             }
             list.into()
@@ -892,26 +1050,26 @@ fn sheet(a: &Record) -> El<'_> {
         _ => {
             let mut list = column![].spacing(14);
             for (desc, key) in [
-                ("Photo · Video · Voice", "Ctrl 1 · 2 · 3"),
-                ("Main control", "Space"),
-                ("Pause or resume", "P"),
-                ("Center-focus blur", "B"),
-                ("Settings", "Ctrl ,"),
-                ("Recent takes", "Ctrl O"),
-                ("Fullscreen", "F11"),
-                ("Back or cancel", "Esc"),
-                ("Quit", "Ctrl Q"),
+                ("record-mode-shortcuts", "Ctrl 1 · 2 · 3"),
+                ("record-main-control", "Space"),
+                ("record-pause-resume", "P"),
+                ("record-blur-title", "B"),
+                ("record-settings", "Ctrl ,"),
+                ("record-recent-takes", "Ctrl O"),
+                ("record-fullscreen", "F11"),
+                ("record-back-cancel", "Esc"),
+                ("record-quit", "Ctrl Q"),
             ] {
                 list = list.push(
                     row![
-                        text(desc).size(14),
+                        text(tr(desc)).size(14),
                         Space::new().width(Fill),
                         heading(key, 14.)
                     ]
                     .align_y(Alignment::Center),
                 )
             }
-            list.push(muted("The red square stops and saves. Pause stops writes, not access to the inputs. Use Stop or Discard to release them.")).into()
+            list.push(muted(tr("record-help-hint"))).into()
         }
     };
     let panel = column![
@@ -946,14 +1104,18 @@ fn transcript(a: &Record) -> El<'_> {
     use crate::speech::Page;
     let s = &a.speech;
     let Some(take) = a.recent.get(s.index) else {
-        return action("Back", "done", Msg::Back, Kind::Primary);
+        return action(tr("record-back"), "done", Msg::Back, Kind::Primary);
     };
     let running = matches!(s.page, Page::Working(_));
     let header = row![
-        heading("Transcript", 18.),
+        heading(tr("record-transcript"), 18.),
         Space::new().width(Fill),
         action(
-            if running { "Cancel" } else { "Done" },
+            tr(if running {
+                "record-cancel"
+            } else {
+                "record-done"
+            }),
             "done",
             Msg::Back,
             Kind::Ghost
@@ -963,30 +1125,40 @@ fn transcript(a: &Record) -> El<'_> {
     let identity = take.path.file_name().unwrap_or_default().to_string_lossy();
     let take_line = column![
         heading(identity, 14.),
-        muted(format!(
-            "{}  ·  On this device",
-            display_time(take.duration)
+        muted(tr_with(
+            "record-on-device",
+            &[("time", &display_time(take.duration))],
         ))
     ]
     .spacing(5);
-    let body:El<'_>=match &s.page{
-        Page::Ready(text_value)=>column![
-            text(text_value.plain()).size(17.).wrapping(text::Wrapping::WordOrGlyph),
-            muted("Check the wording before using it. Done clears this text.")
-        ].spacing(15).into(),
-        Page::Review=>column![
-            heading("Transcribe locally",20.),
-            text("Only this take goes to the local speech model. Nothing is uploaded or saved as text.").size(15.),
-            muted("Closing this view clears the transcript.")
-        ].spacing(10).into(),
-        Page::Working(stage)=>column![
-            heading(stage.label(),18.),
-            muted("Cancel stops this request. Your recording stays saved.")
-        ].spacing(9).into(),
-        Page::Error(error)=>column![
-            heading("No transcript",19.),
+    let body: El<'_> = match &s.page {
+        Page::Ready(text_value) => column![
+            text(text_value.plain())
+                .size(17.)
+                .wrapping(text::Wrapping::WordOrGlyph),
+            muted(tr("record-check-transcript"))
+        ]
+        .spacing(15)
+        .into(),
+        Page::Review => column![
+            heading(tr("record-transcribe-local"), 20.),
+            text(tr("record-transcript-privacy")).size(15.),
+            muted(tr("record-transcript-clears"))
+        ]
+        .spacing(10)
+        .into(),
+        Page::Working(stage) => column![
+            heading(stage.label(), 18.),
+            muted(tr("record-transcript-cancel"))
+        ]
+        .spacing(9)
+        .into(),
+        Page::Error(error) => column![
+            heading(tr("record-no-transcript"), 19.),
             text(error.label()).size(15.)
-        ].spacing(9).into(),
+        ]
+        .spacing(9)
+        .into(),
     };
     let content = column![take_line, body]
         .spacing(18)
@@ -1009,23 +1181,23 @@ fn transcript(a: &Record) -> El<'_> {
         .height(Fill);
     let button = match &s.page {
         Page::Review => Some(action(
-            "Transcribe",
+            tr("record-transcribe"),
             "transcribe-now",
             Msg::Transcribe,
             Kind::Accent,
         )),
         Page::Ready(_) => Some(action(
             match s.copied {
-                None => "Copy text",
-                Some(true) => "Copied",
-                Some(false) => "Copy failed · retry",
+                None => tr("record-copy-text"),
+                Some(true) => tr("record-copied"),
+                Some(false) => tr("record-copy-failed"),
             },
             "copy-text",
             Msg::CopyTranscript,
             Kind::Primary,
         )),
         Page::Error(e) if e.retry() => Some(action(
-            "Try again",
+            tr("record-try-again"),
             "transcribe-now",
             Msg::Transcribe,
             Kind::Accent,

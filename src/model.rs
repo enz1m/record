@@ -46,12 +46,12 @@ impl Mode {
     pub fn camera(self) -> bool {
         self != Self::Voice
     }
-    pub fn name(self) -> &'static str {
-        match self {
-            Self::Photo => "Photo",
-            Self::Video => "Video",
-            Self::Voice => "Voice",
-        }
+    pub fn name(self) -> String {
+        crate::i18n::tr(match self {
+            Self::Photo => "record-photo",
+            Self::Video => "record-video",
+            Self::Voice => "record-voice",
+        })
     }
     pub fn from_tab(i: usize) -> Option<Self> {
         [Self::Photo, Self::Video, Self::Voice].get(i).copied()
@@ -199,37 +199,35 @@ pub enum Problem {
     Timeout,
 }
 impl Problem {
-    pub fn title(self) -> &'static str {
-        match self {
-            Self::Resolution => "Camera mode unavailable",
-            Self::CameraAbsent => "Camera not found",
-            Self::CameraDenied => "Camera access denied",
-            Self::CameraBusy => "Camera in use",
-            Self::MicAbsent => "Microphone unavailable",
-            Self::MicDenied => "Microphone access denied",
-            Self::Disconnected => "Capture interrupted",
-            Self::Backend => "FFmpeg unavailable",
-            Self::Encoder => "Encoding failed",
-            Self::Storage => "Unable to save",
-            Self::Empty => "Take too short",
-            Self::Timeout => "Device stopped responding",
-        }
+    pub fn title(self) -> String {
+        crate::i18n::tr(match self {
+            Self::Resolution => "problem-resolution-title",
+            Self::CameraAbsent => "problem-camera-absent-title",
+            Self::CameraDenied => "problem-camera-denied-title",
+            Self::CameraBusy => "problem-camera-busy-title",
+            Self::MicAbsent => "problem-mic-absent-title",
+            Self::MicDenied => "problem-mic-denied-title",
+            Self::Disconnected => "problem-disconnected-title",
+            Self::Backend => "problem-backend-title",
+            Self::Encoder => "problem-encoder-title",
+            Self::Storage => "problem-storage-title",
+            Self::Empty => "problem-empty-title",
+            Self::Timeout => "problem-timeout-title",
+        })
     }
-    pub fn hint(self) -> &'static str {
-        match self {
-            Self::Resolution => "Try 640 × 480 in Settings or switch cameras.",
-            Self::CameraAbsent => "Connect a camera or choose another device in Settings.",
-            Self::CameraBusy => "Close other camera apps and try again.",
-            Self::CameraDenied | Self::MicDenied => {
-                "Check the device permissions on your desktop, then retry."
-            }
-            Self::MicAbsent => "Check your default input or select another audio system.",
-            Self::Backend => "Install FFmpeg with camera and audio support before recording.",
-            Self::Disconnected | Self::Timeout => "Check your input, then start a new take.",
-            Self::Encoder => "Try another format or check the installed FFmpeg codecs.",
-            Self::Storage => "Check free space and access to your media folders.",
-            Self::Empty => "Wait for the recording indicator before stopping.",
-        }
+    pub fn hint(self) -> String {
+        crate::i18n::tr(match self {
+            Self::Resolution => "problem-resolution-hint",
+            Self::CameraAbsent => "problem-camera-absent-hint",
+            Self::CameraBusy => "problem-camera-busy-hint",
+            Self::CameraDenied | Self::MicDenied => "problem-denied-hint",
+            Self::MicAbsent => "problem-mic-absent-hint",
+            Self::Backend => "problem-backend-hint",
+            Self::Disconnected | Self::Timeout => "problem-input-hint",
+            Self::Encoder => "problem-encoder-hint",
+            Self::Storage => "problem-storage-hint",
+            Self::Empty => "problem-empty-hint",
+        })
     }
 }
 #[derive(Debug, Clone)]

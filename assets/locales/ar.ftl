@@ -1,0 +1,156 @@
+record-record = تسجيل
+record-photo = صورة
+record-video = فيديو
+record-voice = صوت
+record-recording-mode = وضع التسجيل
+record-resume = استئناف
+record-pause = إيقاف مؤقت
+record-stop-save = إيقاف وحفظ
+record-discard-take = تجاهل التسجيل…
+record-settings = الإعدادات
+record-recent-takes = التسجيلات الأخيرة
+record-keyboard-shortcuts = اختصارات لوحة المفاتيح
+record-leave-fullscreen = مغادرة ملء الشاشة
+record-fullscreen = ملء الشاشة
+record-saving = جارٍ حفظ التسجيل…
+record-connecting = جارٍ الاتصال…
+record-cancel = إلغاء
+record-show-recovery = إظهار مجلد الاسترداد
+record-try-again = إعادة المحاولة
+record-photo-preview = معاينة الصور · الميكروفون متوقف
+record-video-preview = معاينة الفيديو · الميكروفون متوقف
+record-camera-off = الكاميرا متوقفة
+record-turn-on-camera = تشغيل الكاميرا
+record-paused = متوقف مؤقتًا
+record-mic-on = الميكروفون يعمل
+record-silent = بلا صوت
+record-status = { $mark }  { $time } · { $mic }
+record-saved = تم حفظ { $mode }
+record-mic-off = الميكروفون متوقف
+record-turn-off-audio = إيقاف صوت الفيديو
+record-include-mic = تضمين الميكروفون في التسجيل
+record-center-focus = تركيز على المنتصف
+record-take-photo = التقاط صورة
+record-record-video-mic = تسجيل الفيديو والميكروفون
+record-record-silent = تسجيل فيديو بلا صوت
+record-turn-off-camera = إيقاف الكاميرا
+record-turn-off-blur = إيقاف التمويه حول المنتصف
+record-blur-center = تمويه حول المنتصف
+record-show-folder = إظهار في المجلد
+record-open-photo = فتح الصورة
+record-play-take = تشغيل التسجيل
+record-new = جديد
+record-recording = تسجيل
+record-paused-input = متوقف مؤقتًا · الإدخال ما زال يعمل
+record-voice-saved = تم حفظ الصوت
+record-microphone-off = الميكروفون متوقف
+record-voice-label = { $label }  ·  { $format }
+record-start-voice = ابدأ تسجيلًا صوتيًا
+record-start-voice-action = بدء تسجيل صوتي
+record-transcribe-local = تحويل إلى نص محليًا
+record-on = تشغيل
+record-off = إيقاف
+record-toggle-label = { $label }: { $state }
+record-photo-format = صيغة الصورة
+record-video-format = صيغة الفيديو
+record-voice-format = صيغة الصوت
+record-blur-title = التمويه حول المنتصف
+record-blur-hint = يُنعّم الحواف، لا الأشخاص. أبقِ موضوعك في المنتصف. تستخدم المعاينة والناتج التأثير نفسه.
+record-camera-size = حجم الكاميرا
+record-camera-size-hint = 24 إطارًا/ث. تملأ المعاينة النافذة؛ ويحتفظ الملف بالإطار المحدد كاملًا. تتطلب HD دعم الكاميرا.
+record-camera-device = الكاميرا · /dev/video
+record-audio-input = إدخال الصوت
+record-audio-hint = الإدخال الافتراضي، أحادي القناة بمعدل 48 kHz. يبدأ الفيديو بلا صوت ما لم تُمكّن الميكروفون في المعاينة.
+record-keep-titlebar = إبقاء شريط العنوان ظاهرًا
+record-media-folders = تُحفظ الصور ومقاطع الفيديو والتسجيلات الصوتية في مجلد Record داخل Pictures وVideos وMusic على التوالي.
+record-pause-hint = يوقف الإيقاف المؤقت الكتابة. تبقى المدخلات تعمل حتى توقف التسجيل أو تتجاهله.
+record-before-quit = قبل الخروج
+record-discard-title = هل تريد تجاهل هذا التسجيل؟
+record-discard-hint = يزيل التجاهل هذا التسجيل غير المحفوظ.
+record-keep = الاحتفاظ
+record-save = حفظ
+record-discard = تجاهل
+record-done = تم
+record-session-hint = هذه الجلسة · اختر تسجيلًا لفتحه
+record-no-takes = لا توجد تسجيلات بعد
+record-take-detail = { $mode } · { $time }
+record-open = فتح
+record-open-take = { $count ->
+    [zero] فتح التسجيل رقم { $count }
+    [one] فتح التسجيل { $count }
+    [two] فتح التسجيل رقم { $count }
+    [few] فتح التسجيل { $count }
+    [many] فتح التسجيل { $count }
+   *[other] فتح التسجيل { $count }
+}
+record-transcribe-take = { $count ->
+    [zero] تحويل التسجيل الصوتي رقم { $count } إلى نص محليًا
+    [one] تحويل التسجيل الصوتي { $count } إلى نص محليًا
+    [two] تحويل التسجيل الصوتي رقم { $count } إلى نص محليًا
+    [few] تحويل التسجيل الصوتي { $count } إلى نص محليًا
+    [many] تحويل التسجيل الصوتي { $count } إلى نص محليًا
+   *[other] تحويل التسجيل الصوتي { $count } إلى نص محليًا
+}
+record-mode-shortcuts = صورة · فيديو · صوت
+record-main-control = التحكم الرئيسي
+record-pause-resume = إيقاف مؤقت أو استئناف
+record-back-cancel = رجوع أو إلغاء
+record-quit = خروج
+record-help-hint = يوقف المربع الأحمر التسجيل ويحفظه. يوقف الإيقاف المؤقت الكتابة، لا الوصول إلى المدخلات. استخدم إيقاف أو تجاهل لتحريرها.
+record-back = رجوع
+record-transcript = النص المفرغ
+record-on-device = { $time }  ·  على هذا الجهاز
+record-check-transcript = راجع الصياغة قبل استخدامها. يمحو «تم» هذا النص.
+record-transcript-privacy = يُرسل هذا التسجيل وحده إلى نموذج الكلام المحلي. لا يُرفع شيء ولا يُحفظ كنص.
+record-transcript-clears = يمحو إغلاق هذا العرض النص المفرغ.
+record-transcript-cancel = يوقف الإلغاء هذا الطلب. يبقى تسجيلك محفوظًا.
+record-no-transcript = لا يوجد نص مفرغ
+record-transcribe = تحويل إلى نص
+record-copy-text = نسخ النص
+record-copied = تم النسخ
+record-copy-failed = فشل النسخ · إعادة المحاولة
+record-wait-action = انتظر الإجراء الحالي، ثم أعد المحاولة.
+record-settings-session = تنطبق الإعدادات على هذه الجلسة فقط.
+record-open-failed = تعذّر فتح الملف. تحقق من التطبيق الافتراضي في سطح المكتب.
+problem-resolution-title = وضع الكاميرا غير متاح
+problem-resolution-hint = جرّب 640 × 480 في الإعدادات أو بدّل الكاميرا.
+problem-camera-absent-title = لم يُعثر على كاميرا
+problem-camera-absent-hint = صِل كاميرا أو اختر جهازًا آخر في الإعدادات.
+problem-camera-denied-title = رُفض الوصول إلى الكاميرا
+problem-denied-hint = تحقق من أذونات الجهاز على سطح المكتب، ثم أعد المحاولة.
+problem-camera-busy-title = الكاميرا قيد الاستخدام
+problem-camera-busy-hint = أغلق تطبيقات الكاميرا الأخرى وأعد المحاولة.
+problem-mic-absent-title = الميكروفون غير متاح
+problem-mic-absent-hint = تحقق من الإدخال الافتراضي أو اختر نظام صوت آخر.
+problem-mic-denied-title = رُفض الوصول إلى الميكروفون
+problem-disconnected-title = انقطع الالتقاط
+problem-input-hint = تحقق من الإدخال، ثم ابدأ تسجيلًا جديدًا.
+problem-backend-title = FFmpeg غير متاح
+problem-backend-hint = ثبّت FFmpeg بدعم الكاميرا والصوت قبل التسجيل.
+problem-encoder-title = فشل الترميز
+problem-encoder-hint = جرّب صيغة أخرى أو تحقق من برامج ترميز FFmpeg المثبتة.
+problem-storage-title = تعذّر الحفظ
+problem-storage-hint = تحقق من المساحة الخالية والوصول إلى مجلدات الوسائط.
+problem-empty-title = التسجيل قصير جدًا
+problem-empty-hint = انتظر مؤشر التسجيل قبل الإيقاف.
+problem-timeout-title = توقف الجهاز عن الاستجابة
+speech-offline = التفريغ المحلي غير متاح. تحقق من إعدادات الذكاء الاصطناعي على سطح المكتب.
+speech-denied = لم يُمنح الإذن. تسجيلك لم يتغير.
+speech-too-long = يتجاوز هذا التسجيل حد نموذج الكلام المحلي.
+speech-changed = تغيّر هذا التسجيل أو انتقل. سجّله مرة أخرى لتحويله إلى نص.
+speech-busy = النموذج المحلي مشغول. أعد المحاولة بعد قليل.
+speech-cancelled = أُلغي التفريغ.
+speech-decode = تعذّر تجهيز هذا التسجيل. الملف المحفوظ لم يتغير.
+speech-quiet = لم يُكتشف كلام في هذا التسجيل.
+speech-timeout = انتهت مهلة التفريغ المحلي.
+speech-failed = تعذّر على النموذج المحلي إنهاء هذا التسجيل.
+speech-preparing = جارٍ تجهيز الصوت…
+speech-queued = في انتظار الذكاء الاصطناعي المحلي…
+speech-consent = في انتظار الإذن…
+speech-loading = جارٍ تحميل نموذج الكلام…
+speech-running = جارٍ التفريغ على هذا الجهاز…
+cli-ffmpeg-missing = FFmpeg مفقود أو غير صالح للاستخدام في /usr/bin/ffmpeg.
+cli-check-ok = Record { $version } · FFmpeg متاح · لم تُفتح أجهزة
+cli-usage = الاستخدام: enz-record [--photo | --video | --voice] [--light | --dark] [--reduce-motion] [--check | --version]
+cli-unknown-option = خيار غير معروف. استخدم enz-record --help.
+cli-graphical-session = يحتاج Record إلى جلسة رسومية. استخدم enz-record --check لإجراء فحص ذاتي دون واجهة رسومية.

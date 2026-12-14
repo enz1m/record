@@ -2,6 +2,7 @@
 mod app;
 mod events;
 mod focus;
+mod i18n;
 mod model;
 mod pipeline;
 mod session;
@@ -12,6 +13,9 @@ mod tests;
 mod view;
 const APP_ID: &str = "org.enzimos.Record";
 fn main() -> iced::Result {
+    i18n::from_environment().scope(run)
+}
+fn run() -> iced::Result {
     use enzui_widgets::{
         app_shell::{DesktopApplicationIdentity, ShellLayout},
         single_instance::{InstanceStart, SingleInstance},
@@ -38,23 +42,21 @@ fn main() -> iced::Result {
                     .status()
                     .is_ok_and(|s| s.success())
                 {
-                    eprintln!("FFmpeg is missing or unusable at /usr/bin/ffmpeg.");
+                    eprintln!("{}", i18n::tr("cli-ffmpeg-missing"));
                     std::process::exit(1)
                 }
                 println!(
-                    "Record {} · FFmpeg available · no devices opened",
-                    env!("CARGO_PKG_VERSION")
+                    "{}",
+                    i18n::tr_with("cli-check-ok", &[("version", env!("CARGO_PKG_VERSION"))])
                 );
                 return Ok(());
             }
             "-h" | "--help" => {
-                println!(
-                    "Usage: enz-record [--photo | --video | --voice] [--light | --dark] [--reduce-motion] [--check | --version]"
-                );
+                println!("{}", i18n::tr("cli-usage"));
                 return Ok(());
             }
             _ => {
-                eprintln!("Unknown option. Use enz-record --help.");
+                eprintln!("{}", i18n::tr("cli-unknown-option"));
                 std::process::exit(2)
             }
         }
@@ -66,9 +68,7 @@ fn main() -> iced::Result {
     let has = |name: &str| std::env::var_os(name).is_some_and(|s| !s.is_empty());
     if !(has("WAYLAND_DISPLAY") || has("WAYLAND_SOCKET") || cfg!(feature = "x11") && has("DISPLAY"))
     {
-        eprintln!(
-            "Record needs a graphical session. Use enz-record --check for a headless self-check."
-        );
+        eprintln!("{}", i18n::tr("cli-graphical-session"));
         std::process::exit(1)
     }
     let id = DesktopApplicationIdentity::new(APP_ID).expect("valid Record identity");
@@ -78,7 +78,7 @@ fn main() -> iced::Result {
         exit_on_close_request: false,
         ..id.window_settings(ShellLayout::TitlebarContent)
     });
-    enzui_widgets::app_setup::run(
+    enzui_widgets::app_setup::run_with_services(
         iced::application(
             move || {
                 let instance = owner
@@ -91,9 +91,10 @@ fn main() -> iced::Result {
             app::Record::update,
             view::root,
         )
-        .title("Record")
+        .title(|_: &app::Record| i18n::tr("record-record"))
         .theme(app::Record::theme)
         .subscription(app::Record::subscription)
         .window(window),
+        enzui_widgets::app_setup::AppServices::default().localizer(i18n::from_environment()),
     )
 }

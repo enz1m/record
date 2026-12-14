@@ -54,21 +54,19 @@ pub(crate) enum Problem {
     Failed,
 }
 impl Problem {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Offline => {
-                "Local transcription is unavailable. Check your desktop’s AI settings."
-            }
-            Self::Denied => "Permission was not granted. Your recording is unchanged.",
-            Self::TooLong => "This take exceeds the local speech model’s limit.",
-            Self::Changed => "This take changed or moved. Record it again to transcribe it.",
-            Self::Busy => "The local model is busy. Try again shortly.",
-            Self::Cancelled => "Transcription cancelled.",
-            Self::Decode => "This recording couldn’t be prepared. The saved file is unchanged.",
-            Self::Quiet => "No speech was detected in this take.",
-            Self::Timeout => "Local transcription timed out.",
-            Self::Failed => "The local model couldn’t finish this take.",
-        }
+    pub fn label(self) -> String {
+        crate::i18n::tr(match self {
+            Self::Offline => "speech-offline",
+            Self::Denied => "speech-denied",
+            Self::TooLong => "speech-too-long",
+            Self::Changed => "speech-changed",
+            Self::Busy => "speech-busy",
+            Self::Cancelled => "speech-cancelled",
+            Self::Decode => "speech-decode",
+            Self::Quiet => "speech-quiet",
+            Self::Timeout => "speech-timeout",
+            Self::Failed => "speech-failed",
+        })
     }
     pub fn retry(self) -> bool {
         !matches!(self, Self::Changed | Self::TooLong | Self::Quiet)
@@ -83,14 +81,14 @@ pub(crate) enum Stage {
     Running,
 }
 impl Stage {
-    pub fn label(self) -> &'static str {
-        match self {
-            Self::Preparing => "Preparing audio…",
-            Self::Queued => "Waiting for local AI…",
-            Self::Consent => "Waiting for permission…",
-            Self::Loading => "Loading the speech model…",
-            Self::Running => "Transcribing on this device…",
-        }
+    pub fn label(self) -> String {
+        crate::i18n::tr(match self {
+            Self::Preparing => "speech-preparing",
+            Self::Queued => "speech-queued",
+            Self::Consent => "speech-consent",
+            Self::Loading => "speech-loading",
+            Self::Running => "speech-running",
+        })
     }
 }
 #[derive(Debug, Clone, Default)]
