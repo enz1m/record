@@ -126,6 +126,7 @@ problem-storage-hint = Prüfe den freien Speicherplatz und den Zugriff auf deine
 problem-empty-title = Aufnahme zu kurz
 problem-empty-hint = Warte vor dem Stoppen auf die Aufnahmeanzeige.
 problem-timeout-title = Gerät reagiert nicht mehr
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = Lokale Transkription ist nicht verfügbar. Prüfe die KI-Einstellungen deiner Desktopumgebung.
 speech-denied = Berechtigung wurde nicht erteilt. Deine Aufnahme bleibt unverändert.
 speech-too-long = Diese Aufnahme überschreitet das Limit des lokalen Sprachmodells.

@@ -134,6 +134,7 @@ problem-storage-hint = تحقق من المساحة الخالية والوصو�
 problem-empty-title = التسجيل قصير جدًا
 problem-empty-hint = انتظر مؤشر التسجيل قبل الإيقاف.
 problem-timeout-title = توقف الجهاز عن الاستجابة
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = التفريغ المحلي غير متاح. تحقق من إعدادات الذكاء الاصطناعي على سطح المكتب.
 speech-denied = لم يُمنح الإذن. تسجيلك لم يتغير.
 speech-too-long = يتجاوز هذا التسجيل حد نموذج الكلام المحلي.

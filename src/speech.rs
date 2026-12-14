@@ -43,6 +43,7 @@ impl Transcript {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum Problem {
     Offline,
+    UpdateRequired,
     Denied,
     TooLong,
     Changed,
@@ -56,6 +57,7 @@ pub(crate) enum Problem {
 impl Problem {
     pub fn label(self) -> String {
         crate::i18n::tr(match self {
+            Self::UpdateRequired => "speech-update-required",
             Self::Offline => "speech-offline",
             Self::Denied => "speech-denied",
             Self::TooLong => "speech-too-long",

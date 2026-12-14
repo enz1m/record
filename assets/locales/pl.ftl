@@ -130,6 +130,7 @@ problem-storage-hint = Sprawdź wolne miejsce i dostęp do folderów multimedió
 problem-empty-title = Nagranie zbyt krótkie
 problem-empty-hint = Przed zatrzymaniem poczekaj na wskaźnik nagrywania.
 problem-timeout-title = Urządzenie przestało odpowiadać
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = Transkrypcja lokalna jest niedostępna. Sprawdź ustawienia AI pulpitu.
 speech-denied = Nie udzielono uprawnienia. Nagranie pozostało bez zmian.
 speech-too-long = To nagranie przekracza limit lokalnego modelu mowy.

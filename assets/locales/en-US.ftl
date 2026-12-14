@@ -126,6 +126,7 @@ problem-storage-hint = Check free space and access to your media folders.
 problem-empty-title = Take too short
 problem-empty-hint = Wait for the recording indicator before stopping.
 problem-timeout-title = Device stopped responding
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = Local transcription is unavailable. Check your desktop’s AI settings.
 speech-denied = Permission was not granted. Your recording is unchanged.
 speech-too-long = This take exceeds the local speech model’s limit.

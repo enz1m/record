@@ -126,6 +126,7 @@ problem-storage-hint = Kontrollera ledigt utrymme och åtkomst till mediamapparn
 problem-empty-title = Tagningen är för kort
 problem-empty-hint = Vänta på inspelningsindikatorn innan du stoppar.
 problem-timeout-title = Enheten slutade svara
+speech-update-required = Update and restart to use fast transcription.
 speech-offline = Lokal transkription är inte tillgänglig. Kontrollera skrivbordets AI-inställningar.
 speech-denied = Behörighet beviljades inte. Din inspelning är oförändrad.
 speech-too-long = Den här tagningen överskrider den lokala talmodellens gräns.

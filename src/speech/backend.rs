@@ -271,7 +271,8 @@ fn map_error(e: enzui_ai::Error) -> Problem {
         Cancelled => Problem::Cancelled,
         Disabled | NotInstalled { .. } | Unavailable | Bus(_) => Problem::Offline,
         TooLarge(_) => Problem::TooLong,
-        InvalidInput(_) | Unsupported(_) => Problem::Decode,
+        InvalidInput(_) => Problem::Decode,
+        Unsupported(_) => Problem::UpdateRequired,
         _ => Problem::Failed,
     }
 }
@@ -286,19 +287,46 @@ fn progress(p: enzui_ai::Progress) -> Stage {
 
 pub(crate) async fn transcribe(
     take: Take,
-    mut report: impl FnMut(Stage) + Send + 'static,
+    report: impl FnMut(Stage) + Clone + Send + 'static,
 ) -> Result<Transcript, Problem> {
     let pcm = sound::pcm(take).await?;
+    transcribe_pcm(pcm, report, desktop_transcription).await
+}
+
+async fn transcribe_pcm<F, Fut>(
+    pcm: Vec<u8>,
+    report: F,
+    desktop: impl FnOnce(Vec<u8>, F) -> Fut,
+) -> Result<Transcript, Problem>
+where
+    F: FnMut(Stage) + Clone + Send + 'static,
+    Fut: Future<Output = Result<Transcript, Problem>>,
+{
     if streaming_socket().is_some() {
         let socket = SharedSocket::default();
         let _cancel = CancelSocket(socket.clone());
-        return timeout(
-            Duration::from_millis(120_000),
-            streaming(pcm, report, socket),
+        // Older workers can close after the two-byte header, before the upload finishes.
+        let result = timeout(
+            Duration::from_secs(120),
+            streaming(pcm.clone(), report.clone(), socket),
         )
         .await
         .map_err(|_| Problem::Timeout)?;
+        match result {
+            Err(Problem::Offline | Problem::Failed | Problem::Busy) => {}
+            other => return other,
+        }
     }
+    desktop(pcm, report).await.map_err(|problem| match problem {
+        Problem::Offline | Problem::Failed | Problem::Timeout => Problem::UpdateRequired,
+        other => other,
+    })
+}
+
+async fn desktop_transcription(
+    pcm: Vec<u8>,
+    mut report: impl FnMut(Stage),
+) -> Result<Transcript, Problem> {
     let service = connect().await?;
     let action = async {
         let bus = DBusProxy::new(&service.conn).await.map_err(lost)?;
@@ -518,11 +546,97 @@ mod tests {
             .build()
             .unwrap()
             .block_on(STREAMING_SOCKET.scope(path, async {
-                let cancel = CancelSocket(SharedSocket::default());
-                streaming(vec![1, 0, 2, 0], |_| {}, cancel.0.clone()).await
+                transcribe_pcm(
+                    vec![1, 0, 2, 0],
+                    |_| {},
+                    |_, _| async { panic!("successful streaming must not submit another request") },
+                )
+                .await
             }));
         server.join().unwrap();
         assert_eq!(result.unwrap().plain(), "Final words");
+    }
+
+    #[tokio::test]
+    async fn rejected_saved_audio_reaches_desktop_with_the_original_samples() {
+        for early_close in [false, true] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join("speech.sock");
+            let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+            let server = std::thread::spawn(move || {
+                let (mut stream, _) = listener.accept().unwrap();
+                let mut header = [0; 2];
+                stream.read_exact(&mut header).unwrap();
+                assert_eq!(header, [b'b', 12]);
+                if !early_close {
+                    std::io::copy(&mut stream, &mut std::io::sink()).unwrap();
+                    stream
+                        .write_all(b"error\tInvalid capture request\n")
+                        .unwrap();
+                }
+            });
+            let pcm = vec![42; 384_000];
+            let result = STREAMING_SOCKET
+                .scope(
+                    path,
+                    transcribe_pcm(
+                        pcm,
+                        |_| {},
+                        |audio, _| async move {
+                            assert_eq!(audio, vec![42; 384_000]);
+                            Transcript::new("Desktop transcript".into())
+                        },
+                    ),
+                )
+                .await;
+            server.join().unwrap();
+            assert_eq!(result.unwrap().plain(), "Desktop transcript");
+        }
+    }
+
+    #[tokio::test]
+    async fn unsupported_desktop_request_after_rejection_suggests_an_update() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("speech.sock");
+        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
+        let server = std::thread::spawn(move || {
+            let (mut stream, _) = listener.accept().unwrap();
+            std::io::copy(&mut stream, &mut std::io::sink()).unwrap();
+            stream
+                .write_all(b"error\tInvalid capture request\n")
+                .unwrap();
+        });
+        let result = STREAMING_SOCKET
+            .scope(
+                path,
+                transcribe_pcm(
+                    vec![1, 0],
+                    |_| {},
+                    |_, _| async {
+                        Err(map_error(enzui_ai::Error::Unsupported("language".into())))
+                    },
+                ),
+            )
+            .await;
+        server.join().unwrap();
+        assert_eq!(result.unwrap_err(), Problem::UpdateRequired);
+        assert_eq!(
+            map_error(enzui_ai::Error::InvalidInput("audio".into())),
+            Problem::Decode
+        );
+    }
+
+    #[tokio::test]
+    async fn unavailable_transcription_suggests_an_update_but_respects_consent() {
+        for (error, expected) in [
+            (Problem::Offline, Problem::UpdateRequired),
+            (Problem::Failed, Problem::UpdateRequired),
+            (Problem::Denied, Problem::Denied),
+            (Problem::Cancelled, Problem::Cancelled),
+        ] {
+            let result = transcribe_pcm(vec![1, 0], |_| {}, |_, _| async { Err(error) }).await;
+            assert_eq!(result.unwrap_err(), expected);
+        }
     }
 
     #[test]
