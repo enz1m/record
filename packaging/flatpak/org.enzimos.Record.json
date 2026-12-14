@@ -5,12 +5,13 @@
   "runtime-version": "25.08",
   "sdk": "org.freedesktop.Sdk",
   "sdk-extensions": [
-    "org.freedesktop.Sdk.Extension.rust-stable"
+    "org.freedesktop.Sdk.Extension.rust-stable",
+    "org.freedesktop.Sdk.Extension.llvm21"
   ],
   "command": "enz-record",
   "finish-args": [
+    "--device=dri",
     "--socket=wayland",
-    "--device=all",
     "--socket=pulseaudio",
     "--talk-name=org.enzimos.AI1",
     "--filesystem=xdg-pictures/Record:create",
@@ -18,7 +19,11 @@
     "--filesystem=xdg-videos/Record:create"
   ],
   "build-options": {
-    "append-path": "/usr/lib/sdk/rust-stable/bin"
+    "append-path": "/usr/lib/sdk/rust-stable/bin",
+    "env": {
+      "LIBCLANG_PATH": "/usr/lib/sdk/llvm21/lib",
+      "BINDGEN_EXTRA_CLANG_ARGS": "-resource-dir /usr/lib/sdk/llvm21/lib/clang/21 -isystem /usr/lib/sdk/llvm21/lib/clang/21/include"
+    }
   },
   "modules": [
     {
@@ -42,8 +47,8 @@
         },
         {
           "type": "archive",
-          "url": "https://github.com/enz1m/record/releases/download/v0.5.0/record-cargo-vendor-0.5.0.tar.xz",
-          "sha256": "dc4fe70abaabe5add3497d14fc5b64031cb4860683a7ba18f93011963299ce22",
+          "url": "https://github.com/enz1m/record/releases/download/v0.5.0/record-cargo-vendor-camera.tar.xz",
+          "sha256": "14ff5d37a4d0486bd312aa81de05a5de9b9b6d1168a4badfc406ae8c8f132413",
           "strip-components": 1
         },
         {

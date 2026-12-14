@@ -12,11 +12,11 @@ With the [enzimOS remote](https://flatpak.enzim.dev/) configured, run `flatpak i
 
 Camera and microphone input starts only on request. Record saves media in Record subfolders of Pictures, Videos and Music. Optional transcription sends a saved voice take to the local enzimOS AI service after confirmation. No network access is required.
 
-Video starts silent. Enable the microphone before recording if you want sound. Pausing keeps inputs open. Stop or discard to release them. The Flatpak uses WebM and PulseAudio. Direct V4L2 webcam access requires the broad Flatpak device grant. The app opens only the selected camera and does not capture the screen. The native build can also use ALSA and H.264 with a suitable FFmpeg build. Transcription requires a supported desktop session and a ready local model. It accepts voice takes up to one minute.
+Video starts silent. Enable the microphone before recording if you want sound. Pausing keeps inputs open. Stop or discard to release them. Camera access uses the desktop camera portal and PipeWire. The Flatpak uses WebM and PulseAudio. The app opens only the selected camera and does not capture the screen. The native build can also use ALSA and H.264 with a suitable FFmpeg build. Transcription requires a supported desktop session and a ready local model. It accepts voice takes up to one minute.
 
 ## Build and run
 
-Install Rust through rustup, a C compiler, pkg-config, Wayland development libraries, libxkbcommon and fonts. Install FFmpeg and ffprobe with PulseAudio, V4L2, VP8, Opus and H.264 support.
+Install Rust through rustup, a C compiler, pkg-config, Wayland development libraries, libxkbcommon, PipeWire and SPA development libraries and fonts. Install FFmpeg and ffprobe with PulseAudio, VP8, Opus and H.264 support.
 
 ```sh
 cargo run --locked

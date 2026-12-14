@@ -211,7 +211,11 @@ impl Worker {
     }
     fn run(&mut self) -> Result<()> {
         if self.plan.mode.camera() {
-            self.cam = Some(Reader::start(&self.source, self.plan, false)?)
+            self.cam = Some(if matches!(self.source, Input::Device) && !cfg!(test) {
+                crate::camera::start(self.plan)?
+            } else {
+                Reader::start(&self.source, self.plan, false)?
+            });
         } else {
             self.begin()?
         }
@@ -326,10 +330,13 @@ impl Worker {
                     .cam
                     .iter()
                     .chain(self.mic.iter())
-                    .map(Reader::until_timeout)
-                    .min()
-                    .unwrap_or(Duration::from_secs(8));
-                thread::park_timeout(wait);
+                    .filter_map(Reader::until_timeout)
+                    .min();
+                if let Some(wait) = wait {
+                    thread::park_timeout(wait);
+                } else {
+                    thread::park();
+                }
             }
         }
     }

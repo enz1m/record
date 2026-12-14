@@ -1,5 +1,6 @@
 #![forbid(unsafe_code)]
 mod app;
+mod camera;
 mod events;
 mod focus;
 mod i18n;
