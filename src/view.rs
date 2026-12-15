@@ -5,7 +5,7 @@ use crate::{
     model::*,
 };
 use enzui_widgets::{
-    action_bar::ActionItem,
+    action_bar::{ActionItem, Collector, enz_action_bar},
     activity_pulse::enz_activity_pulse,
     app_shell::{ShellLayout, ShellTokens, enz_app_shell},
     button::{
@@ -14,6 +14,7 @@ use enzui_widgets::{
     },
     center_clamp_row::center_clamp_row,
     icon::enz_icon,
+    menu_button::ICON_ONLY_TRIGGER_ICON,
     scroll_view::enz_scroll_view,
     text_field::TextFieldSize,
     theme_lookup::palette,
@@ -138,6 +139,9 @@ fn surface<'a>(content: impl Into<El<'a>>, r: f32) -> El<'a> {
         })
         .into()
 }
+fn compact_tabs(a: &Record) -> bool {
+    a.window.width < 420.
+}
 fn tabs<'a>(a: &Record) -> El<'a> {
     let entries = [
         ("photo", "record-photo", "camera"),
@@ -149,7 +153,7 @@ fn tabs<'a>(a: &Record) -> El<'a> {
         .map(|(id, key, icon)| SwitcherPage::new(*id, tr(key)).with_icon(*icon))
         .collect();
     let strip = enz_view_switcher(pages, a.mode.index(), Msg::Mode)
-        .icons_only(a.window.width < 420.)
+        .icons_only(compact_tabs(a))
         .size(TextFieldSize::Sm)
         .tab_id_prefix("record-mode")
         .aria_label(tr("record-recording-mode"));
@@ -165,22 +169,64 @@ fn tabs<'a>(a: &Record) -> El<'a> {
         .into()
 }
 fn titlebar<'a>(a: &Record) -> El<'a> {
+    let overlay = a.overlay();
+    let control =
+        enzui_widgets::toolbar_icon::TitlebarAffordanceTokens::default().effective_control_size();
     let reserve = enzui_widgets::window_controls::DEFAULT_CONTROL_SIZE + 8.0;
+    // Over the preview the switcher's ring and the menu button's backing are
+    // both visible, so the switcher keeps clear of the menu button. The
+    // centred band clears the wider side; at icon-only widths the floating
+    // band, already `reserve` in from the window edge, would then be too
+    // narrow, so both sides clear the menu and close buttons directly.
+    let (leading, trailing) = match (overlay, compact_tabs(a)) {
+        (false, _) => (reserve, reserve),
+        (true, false) => (reserve, reserve + control + 8.0),
+        (true, true) => {
+            let side = (2.0 * control + 32.0 - 2.0 * reserve).max(0.0);
+            (side, side)
+        }
+    };
     let bar = container(center_clamp_row(
-        Space::new().width(Length::Fixed(reserve)).into(),
+        Space::new().width(Length::Fixed(leading)).into(),
         tabs(a),
-        Space::new().width(Length::Fixed(reserve)).into(),
+        Space::new().width(Length::Fixed(trailing)).into(),
     ))
     .width(Length::Fixed(a.window.width + 2.0 * reserve))
     .padding(iced::Padding::ZERO.left(reserve))
     .height(Fill);
-    let actions = enz_title_bar()
-        .actions(titlebar_actions(a), Msg::Menu)
-        .action_inline_limit(0)
+    let menu = enz_action_bar(titlebar_actions(a), Msg::Menu)
+        .collector(Collector::Kebab {
+            icon: ICON_ONLY_TRIGGER_ICON.to_owned(),
+            tokens: None,
+        })
+        .max_inline_actions(0)
         .overflow_open(a.menu)
-        .action_dismiss(Msg::Dismiss)
-        .action_menu_id_prefix("record-menu")
-        .action_overflow_trigger_id(Id::new("record-overflow"))
+        .on_dismiss(Msg::Dismiss)
+        .menu_id_prefix("record-menu")
+        .overflow_trigger_id(Id::new("record-overflow"));
+    // Over the live preview the menu button rests on the close button's fill,
+    // or a bright picture hides it. The tree stays the same in every mode, so
+    // focus and an open menu survive the preview starting or stopping.
+    let menu = container(menu.into_element())
+        .width(Length::Fixed(control))
+        .style(move |t| container::Style {
+            background: overlay.then(|| palette(t).surface_hover.into()),
+            border: iced::border::rounded(control / 2.),
+            ..Default::default()
+        });
+    let rtl = enzui_core::placement::resolve_direction(None)
+        == enzui_core::placement::Direction::RightToLeft;
+    let actions = enz_title_bar()
+        // The band shares its residual with an empty title slot.
+        .push(
+            container(menu)
+                .width(Length::FillPortion(u16::MAX))
+                .align_x(if rtl {
+                    Alignment::Start
+                } else {
+                    Alignment::End
+                }),
+        )
         .id("record-titlebar")
         .into_element();
     stack![bar, actions].width(Fill).height(Fill).into()

@@ -877,6 +877,62 @@ fn tab_switches_keep_the_window_size() {
 }
 
 #[test]
+fn camera_menu_button_keeps_its_place_beside_close() {
+    let close = enzui_core::identity::OwnerId::resolve(
+        enzui_widgets::window_controls::DEFAULT_ID_PREFIX,
+        None,
+        Some("app-shell"),
+    )
+    .unwrap()
+    .id("close");
+    for dark in [false, true] {
+        for window in [
+            app::MIN,
+            app::size(Mode::Photo),
+            Size::new(419., 548.),
+            Size::new(420., 548.),
+            Size::new(821., 548.),
+        ] {
+            let place = |a: &Record| {
+                let mut ui =
+                    iced_test::Simulator::with_size(Default::default(), a.window, view::root(a));
+                ui.draw(&a.theme());
+                let menu = ui.find(Id::new("record-overflow")).unwrap().bounds();
+                let close = ui.find(close.clone()).unwrap().bounds();
+                (menu, close)
+            };
+            let mut a = fixture(dark, Mode::Photo);
+            a.window = window;
+            let (plain, plain_close) = place(&a);
+            a.snapshot.image = Some(iced::widget::image::Handle::from_rgba(
+                1,
+                1,
+                vec![255, 255, 255, 255],
+            ));
+            a.snapshot.phase = Phase::Preview;
+            assert!(a.overlay());
+            let (menu, close) = place(&a);
+            let mut ui =
+                iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
+            ui.draw(&a.theme());
+            let last = ui.find(Id::new("record-mode-voice")).unwrap().bounds();
+            // The switcher's ring extends 4 px beyond its last tab.
+            assert!(last.x + last.width + 4. < menu.x, "{last:?} {menu:?}");
+            drop(ui);
+            assert!(menu.x + menu.width <= close.x, "{menu:?} {close:?}");
+            assert!(
+                (close.x - (menu.x + menu.width)) <= 12.5,
+                "{menu:?} {close:?}"
+            );
+            assert!((menu.center_y() - close.center_y()).abs() <= 1.);
+            assert!((menu.width - plain.width).abs() <= 1.);
+            assert!((close.x - plain_close.x).abs() <= 1.);
+            click(&mut a, "record-overflow");
+            assert!(a.menu);
+        }
+    }
+}
+#[test]
 fn titlebar_tabs_are_centered_on_the_window() {
     for width in [320., 353., 360., 419., 420., 528., 821.] {
         let mut a = fixture(false, Mode::Voice);
