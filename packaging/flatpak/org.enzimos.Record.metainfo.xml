@@ -32,10 +32,10 @@
   <url type="homepage">https://github.com/enz1m/record</url>
   <url type="bugtracker">https://github.com/enz1m/record/issues</url>
   <screenshots>
-    <screenshot type="default"><caption>Voice recorder in light mode</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/light.png</image></screenshot>
-    <screenshot><caption>Voice recorder in dark mode</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/dark.png</image></screenshot>
-    <screenshot><caption>Camera controls with a green accent</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/green.png</image></screenshot>
-    <screenshot><caption>Camera controls with a purple accent</caption><image>https://raw.githubusercontent.com/enz1m/record/v0.5.0/docs/screenshots/purple.png</image></screenshot>
+    <screenshot type="default"><caption>Recording a voice note</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/light.png</image></screenshot>
+    <screenshot><caption>Recording a voice note in dark mode</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/dark.png</image></screenshot>
+    <screenshot><caption>A voice note transcribed on this device</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/green.png</image></screenshot>
+    <screenshot><caption>Camera preview</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/purple.png</image></screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>

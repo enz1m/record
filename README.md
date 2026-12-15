@@ -2,7 +2,7 @@
 
 Take photos, record webcam video and save voice memos. Pause a take or discard it before saving.
 
-<img src="docs/screenshots/light.png" width="300" alt="Voice recorder in light mode"> <img src="docs/screenshots/dark.png" width="300" alt="Voice recorder in dark mode">
+<img src="docs/screenshots/light.png" width="300" alt="Recording a voice note"> <img src="docs/screenshots/dark.png" width="300" alt="Recording a voice note in dark mode">
 
 ## Install
 
