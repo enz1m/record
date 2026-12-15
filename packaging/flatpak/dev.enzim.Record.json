@@ -13,7 +13,7 @@
     "--device=dri",
     "--socket=wayland",
     "--socket=pulseaudio",
-    "--talk-name=org.enzimos.AI1",
+    "--talk-name=dev.enzim.AI1",
     "--filesystem=xdg-run/enzimos-streaming-speech:ro",
     "--filesystem=xdg-pictures/Record:create",
     "--filesystem=xdg-music/Record:create",
