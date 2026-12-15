@@ -27,7 +27,7 @@
     <p xml:lang="pt-BR">Tire fotos, grave vídeos da webcam e salve memos de voz. Pause uma gravação ou descarte-a antes de salvar.</p><p xml:lang="pt-BR">A entrada da câmera e do microfone só começa quando solicitada. O Record salva mídia em subpastas Record de Pictures, Videos e Music. A transcrição opcional envia uma gravação de voz salva ao serviço local de IA do enzimOS após confirmação. Não é necessário acesso à rede.</p>
     <p xml:lang="sv">Ta foton, spela in webbkameravideo och spara röstmemon. Pausa en tagning eller kassera den innan du sparar.</p><p xml:lang="sv">Kamera och mikrofon aktiveras endast på begäran. Record sparar media i Record-undermappar i Pictures, Videos och Music. Valfri transkription skickar en sparad rösttagning till den lokala enzimOS AI-tjänsten efter bekräftelse. Ingen nätverksåtkomst krävs.</p>
   </description>
-  <developer id="io.github.enz1m"><name>enzUI contributors</name></developer>
+  <developer id="dev.enzim"><name>enzUI contributors</name></developer>
   <launchable type="desktop-id">dev.enzim.Record.desktop</launchable>
   <url type="homepage">https://github.com/enz1m/record</url>
   <url type="bugtracker">https://github.com/enz1m/record/issues</url>
