@@ -307,7 +307,7 @@ fn run(
             *pw::keys::MEDIA_TYPE => "Video",
             *pw::keys::MEDIA_CATEGORY => "Capture",
             *pw::keys::MEDIA_ROLE => "Camera",
-            *pw::keys::APP_ID => "org.enzimos.Record",
+            *pw::keys::APP_ID => "dev.enzim.Record",
         },
     )
     .map_err(|_| Problem::Backend)?;

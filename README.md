@@ -6,7 +6,7 @@ Take photos, record webcam video and save voice memos. Pause a take or discard i
 
 ## Install
 
-With the [enzimOS remote](https://flatpak.enzim.dev/) configured, run `flatpak install enzimos org.enzimos.Record`.
+With the [enzimOS remote](https://flatpak.enzim.dev/) configured, run `flatpak install enzimos dev.enzim.Record`.
 
 ## Privacy and permissions
 

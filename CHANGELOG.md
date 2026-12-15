@@ -1,5 +1,9 @@
 # Record changes
 
+## 0.5.2
+
+The app ID is now dev.enzim.Record. Keep the menu button readable over the camera preview.
+
 ## 0.5.1
 
 Request camera access through the desktop portal, keep the preview open between takes and transcribe saved audio with the local speech service.

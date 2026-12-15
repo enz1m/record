@@ -12,7 +12,7 @@ mod take;
 #[cfg(test)]
 mod tests;
 mod view;
-const APP_ID: &str = "org.enzimos.Record";
+const APP_ID: &str = "dev.enzim.Record";
 fn main() -> iced::Result {
     i18n::from_environment().scope(run)
 }
