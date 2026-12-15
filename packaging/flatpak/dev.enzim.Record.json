@@ -8,7 +8,7 @@
     "org.freedesktop.Sdk.Extension.rust-stable",
     "org.freedesktop.Sdk.Extension.llvm21"
   ],
-  "command": "enz-record",
+  "command": "enzim-record",
   "finish-args": [
     "--device=dri",
     "--socket=wayland",
@@ -32,7 +32,7 @@
       "buildsystem": "simple",
       "build-commands": [
         "cargo build --locked --offline --release --jobs \"${FLATPAK_BUILDER_N_JOBS:-2}\"",
-        "install -Dm755 target/release/enz-record /app/bin/enz-record",
+        "install -Dm755 target/release/enzim-record /app/bin/enzim-record",
         "install -Dm644 packaging/flatpak/dev.enzim.Record.desktop /app/share/applications/dev.enzim.Record.desktop",
         "install -Dm644 packaging/flatpak/dev.enzim.Record.metainfo.xml /app/share/metainfo/dev.enzim.Record.metainfo.xml",
         "install -Dm644 assets/record.svg /app/share/icons/hicolor/scalable/apps/dev.enzim.Record.svg",

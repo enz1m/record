@@ -34,7 +34,7 @@ fn run() -> iced::Result {
             "--dark" => theme = Some(true),
             "--reduce-motion" => reduced = true,
             "--version" => {
-                println!("enz-record {}", env!("CARGO_PKG_VERSION"));
+                println!("enzim-record {}", env!("CARGO_PKG_VERSION"));
                 return Ok(());
             }
             "--check" => {

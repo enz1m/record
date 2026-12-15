@@ -23,7 +23,7 @@ Comment[nl]=Maak foto’s en neem webcamvideo’s of spraakmemo’s op
 Comment[pl]=Rób zdjęcia i nagrywaj wideo z kamery internetowej lub notatki głosowe
 Comment[pt_BR]=Tire fotos e grave vídeos da webcam ou memos de voz
 Comment[sv]=Ta foton och spela in webbkameravideo eller röstmemon
-Exec=enz-record
+Exec=enzim-record
 Icon=dev.enzim.Record
 Terminal=false
 StartupNotify=true
@@ -44,7 +44,7 @@ Name[nl]=Foto
 Name[pl]=Zdjęcie
 Name[pt_BR]=Foto
 Name[sv]=Foto
-Exec=enz-record --photo
+Exec=enzim-record --photo
 
 [Desktop Action Video]
 Name=Video
@@ -58,7 +58,7 @@ Name[nl]=Video
 Name[pl]=Wideo
 Name[pt_BR]=Vídeo
 Name[sv]=Video
-Exec=enz-record --video
+Exec=enzim-record --video
 
 [Desktop Action Voice]
 Name=Voice
@@ -72,4 +72,4 @@ Name[nl]=Spraak
 Name[pl]=Głos
 Name[pt_BR]=Voz
 Name[sv]=Röst
-Exec=enz-record --voice
+Exec=enzim-record --voice

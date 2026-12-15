@@ -122,7 +122,7 @@ impl Record {
         } else {
             dirs::state_dir()
                 .or_else(dirs::data_local_dir)
-                .map(|d| d.join("enz-record/settings.json"))
+                .map(|d| d.join("enzim-record/settings.json"))
         };
         let prefs = path
             .as_deref()

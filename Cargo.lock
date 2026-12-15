@@ -1031,7 +1031,7 @@ dependencies = [
 ]
 
 [[package]]
-name = "enz-record"
+name = "enzim-record"
 version = "0.5.2"
 dependencies = [
  "ashpd",

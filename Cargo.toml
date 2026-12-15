@@ -1,5 +1,5 @@
 [package]
-name = "enz-record"
+name = "enzim-record"
 version = "0.5.2"
 edition = "2024"
 rust-version = "1.95"
