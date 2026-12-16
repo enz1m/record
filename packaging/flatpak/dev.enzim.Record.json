@@ -12,6 +12,7 @@
   "finish-args": [
     "--device=dri",
     "--socket=wayland",
+    "--talk-name=org.a11y.Bus",
     "--socket=pulseaudio",
     "--talk-name=dev.enzim.AI1",
     "--filesystem=xdg-run/enzimos-streaming-speech:ro",
