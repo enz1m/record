@@ -1,4 +1,5 @@
 #![forbid(unsafe_code)]
+mod about;
 mod app;
 mod camera;
 mod events;

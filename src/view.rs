@@ -286,6 +286,9 @@ fn titlebar_actions<'a>(a: &Record) -> Vec<ActionItem<'a, Msg>> {
         }),
         Msg::Fullscreen,
     ));
+    items.push(crate::about::INFO.action(Msg::AppAbout(
+        enzui_widgets::about_dialog::AboutAction::Show,
+    )));
     items
 }
 fn shell_tokens() -> ShellTokens {
@@ -310,6 +313,9 @@ pub(crate) fn shell(a: &Record, scrim: bool) -> El<'_> {
 }
 
 pub fn root(a: &Record) -> El<'_> {
+    crate::about::INFO.host(a.about_open, main_view(a), Msg::AppAbout)
+}
+fn main_view(a: &Record) -> El<'_> {
     let overlay = a.overlay();
     let shell = shell(a, false);
     if overlay {

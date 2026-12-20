@@ -30,6 +30,7 @@ pub enum Sheet {
 }
 #[derive(Clone, Debug)]
 pub enum Msg {
+    AppAbout(enzui_widgets::about_dialog::AboutAction),
     Capture(u64),
     #[cfg(test)]
     Tick,
@@ -91,6 +92,7 @@ pub struct Record {
     pub snapshot: Snapshot,
     pub recent: Vec<Take>,
     pub(crate) speech: crate::speech::Speech,
+    pub about_open: bool,
     pub menu: bool,
     pub chrome: bool,
     pub fullscreen: bool,
@@ -145,6 +147,7 @@ impl Record {
                 snapshot: Snapshot::default(),
                 recent: Vec::new(),
                 speech: Default::default(),
+                about_open: false,
                 menu: false,
                 chrome: true,
                 fullscreen: false,
@@ -445,6 +448,10 @@ impl Record {
             Msg::CameraIdle(_) => {}
             Msg::Activity => self.chrome = true,
             Msg::Idle if self.overlay() && !self.menu => self.chrome = false,
+            Msg::AppAbout(event) => {
+                self.menu = false;
+                return event.update(&mut self.about_open);
+            }
             Msg::Menu => {
                 self.menu = !self.menu;
                 self.chrome = true
@@ -482,6 +489,7 @@ impl Record {
                     })
                 });
             }
+            Msg::Key(..) if self.about_open => return Task::none(),
             Msg::Key(key, ctrl) => {
                 self.chrome = true;
                 if let Some(next) = self.shortcut(key, ctrl) {
