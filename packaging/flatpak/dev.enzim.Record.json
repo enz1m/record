@@ -49,8 +49,8 @@
         },
         {
           "type": "archive",
-          "url": "https://github.com/enz1m/record/releases/download/v0.5.3/record-cargo-vendor-0.5.3.tar.xz",
-          "sha256": "28158516c14265f7c6648772dab76bab5e06f168f8125332643d8328e299b8ff",
+          "url": "https://github.com/enz1m/record/releases/download/v0.5.5/record-cargo-vendor-0.5.5.tar.xz",
+          "sha256": "88374ce78bc1074d217502dd07dad7f4ceecf15c25851eff2ba0085100b91e38",
           "strip-components": 1
         },
         {

@@ -1,5 +1,9 @@
 # Record changes
 
+## 0.5.5
+
+- This update includes enzUI support for clearing search fields and more even borders around full-width content.
+
 ## 0.5.4
 
 Screen readers can now see and read the app.
