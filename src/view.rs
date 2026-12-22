@@ -125,8 +125,11 @@ fn round<'a>(
         .kind(k)
         .icon(icon)
         .icon_position(ButtonIconPosition::Only)
-        .aria_label(label.clone())
-        .tooltip(label)
+        .tooltip(match icon {
+            "camera-off" | "folder-open" => &label,
+            _ => "",
+        })
+        .aria_label(label)
         .tokens(t)
         .size_tokens(geometry)
         .width(diameter)
