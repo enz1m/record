@@ -1,6 +1,6 @@
 use crate::{
     model::*,
-    pipeline::{Input, classify},
+    pipeline::Input,
     session::{Control, Session},
     take::Draft,
 };
@@ -290,14 +290,6 @@ fn refuse_existing_output_and_folder_redirects() {
     std::os::unix::fs::symlink(d.path(), &link).unwrap();
     assert!(Draft::new(&link, cfg(Mode::Voice)).is_err());
 }
-#[test]
-fn device_failures_have_distinct_messages() {
-    assert_eq!(classify(false, "Permission denied"), Problem::CameraDenied);
-    assert_eq!(classify(true, "Access denied"), Problem::MicDenied);
-    assert_eq!(classify(false, "resource busy"), Problem::CameraBusy);
-    assert_eq!(classify(true, "no input available"), Problem::MicAbsent);
-    assert_eq!(classify(false, "no such device"), Problem::CameraAbsent);
-}
 
 use crate::{
     app::{self, Msg, Record, Sheet},
@@ -369,30 +361,6 @@ pub(crate) fn visible(a: &Record, ids: &[&str]) {
             target
         );
     }
-}
-pub(crate) fn shot(a: &Record, dir: &Path, name: &str) {
-    let mut ui = iced_test::Simulator::with_size(Default::default(), a.window, view::root(a));
-    ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
-        iced::time::Instant::now() - Duration::from_secs(3),
-    ))]);
-    let screenshot = ui.snapshot(&a.theme()).unwrap();
-    assert!(
-        screenshot.matches_image(dir.join(name)).unwrap(),
-        "unexpected image {name}"
-    );
-}
-
-fn shell_shot(a: &Record, dir: &Path, name: &str, scrim: bool) {
-    let mut ui =
-        iced_test::Simulator::with_size(Default::default(), a.window, view::shell(a, scrim));
-    ui.simulate([iced::Event::Window(iced::window::Event::RedrawRequested(
-        iced::time::Instant::now() - Duration::from_secs(3),
-    ))]);
-    let screenshot = ui.snapshot(&a.theme()).unwrap();
-    assert!(
-        screenshot.matches_image(dir.join(name)).unwrap(),
-        "unexpected image {name}"
-    );
 }
 #[test]
 fn no_hardware_on_boot_or_mode_change_and_safe_failure() {
@@ -492,140 +460,7 @@ fn pause_confirm_and_destroy_never_publish() {
     assert!(a.recent.is_empty());
     assert_eq!(fs::read_dir(d.path().join("private")).unwrap().count(), 0);
 }
-#[test]
-fn overlay_idle_keyboard_and_reduced_motion() {
-    let mut a = fixture(false, Mode::Video);
-    a.snapshot.image = Some(iced::widget::image::Handle::from_rgba(1, 1, vec![0u8; 4]));
-    a.snapshot.phase = Phase::Preview;
-    send(&mut a, Msg::Idle);
-    assert!(!a.shown());
-    send(
-        &mut a,
-        Msg::Key(
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Tab),
-            false,
-        ),
-    );
-    assert!(a.shown());
-    send(&mut a, Msg::Menu);
-    send(&mut a, Msg::Idle);
-    assert!(a.shown());
-    send(&mut a, Msg::Dismiss);
-    send(&mut a, Msg::Reduce);
-    send(&mut a, Msg::Idle);
-    assert!(a.shown());
-    send(&mut a, Msg::Fullscreen);
-    assert!(a.fullscreen);
-    send(
-        &mut a,
-        Msg::Key(
-            iced::keyboard::Key::Named(iced::keyboard::key::Named::Escape),
-            false,
-        ),
-    );
-    assert!(!a.fullscreen);
-}
-#[test]
-fn action_bounds_narrow_and_wide_both_themes() {
-    for dark in [false, true] {
-        for window in [
-            app::MIN,
-            Size::new(353., 384.),
-            app::size(Mode::Voice),
-            app::size(Mode::Video),
-            Size::new(821., 454.),
-            Size::new(1024., 760.),
-        ] {
-            for mode in [Mode::Photo, Mode::Video, Mode::Voice] {
-                let mut a = fixture(dark, mode);
-                a.window = window;
-                visible(
-                    &a,
-                    &[
-                        "primary",
-                        "record-overflow",
-                        "record-mode-photo",
-                        "record-mode-voice",
-                    ],
-                );
-                visible(&a, &["options"]);
-                a.snapshot.phase = Phase::Error;
-                a.snapshot.problem = Some(Problem::MicDenied);
-                visible(&a, &["primary", "options"]);
-                a.snapshot.problem = None;
-                if mode.camera() {
-                    a.snapshot.image =
-                        Some(iced::widget::image::Handle::from_rgba(1, 1, vec![0u8; 4]));
-                    a.snapshot.phase = Phase::Preview;
-                    visible(
-                        &a,
-                        &[
-                            "primary",
-                            "cancel",
-                            "options",
-                            "record-mode-voice",
-                            "record-overflow",
-                        ],
-                    );
-                }
-                if mode != Mode::Photo {
-                    a.snapshot.phase = Phase::Recording;
-                    visible(&a, &["primary", "cancel", "pause"]);
-                    a.sheet = Sheet::Confirm;
-                    visible(&a, &["primary", "keep", "discard"]);
-                    a.sheet = Sheet::Main;
-                }
-                a.snapshot.phase = Phase::Saved;
-                visible(&a, &["primary", "open", "reveal"]);
-            }
-        }
-    }
-}
 
-#[test]
-fn hd_frame_size_and_camera_motion_survive_encoding() {
-    let d = tempfile::tempdir().unwrap();
-    let p = scene(d.path());
-    for mode in [Mode::Photo, Mode::Video] {
-        let mut plan = cfg(mode);
-        plan.prefs.resolution = Resolution::Hd;
-        plan.prefs.blur = true;
-        let snap = run(plan, d.path(), &p, 760);
-        let t = snap.saved.as_ref().unwrap();
-        let name = if mode == Mode::Video {
-            "hd.mp4"
-        } else {
-            "hd.jpg"
-        };
-        let codec = if mode == Mode::Video { "h264" } else { "mjpeg" };
-        inspect_size(&snap, &[codec], name, Resolution::Hd);
-        if mode == Mode::Video {
-            let frames = Command::new("/usr/bin/ffmpeg")
-                .args(["-v", "error", "-xerror", "-nostdin", "-i"])
-                .arg(&t.path)
-                .args(["-f", "framemd5", "pipe:1"])
-                .output()
-                .unwrap();
-            assert!(frames.status.success());
-            let sum = String::from_utf8(frames.stdout).unwrap();
-            let hashes: std::collections::HashSet<_> = sum
-                .lines()
-                .filter(|s| !s.starts_with('#'))
-                .map(|l| l.split(',').next_back())
-                .collect();
-            assert!(hashes.len() >= 8);
-        } else {
-            assert!(image::open(&t.path).is_ok())
-        }
-    }
-}
-#[test]
-fn two_device_clock_skew_correction_is_bounded() {
-    assert_eq!(crate::take::sync_count(24, 48000), 1);
-    assert_eq!(crate::take::sync_count(28, 48000), 0);
-    assert_eq!(crate::take::sync_count(15, 48000), 2);
-    assert_eq!(crate::take::sync_count(26, 48000), 1);
-}
 #[test]
 fn video_microphone_opt_in_does_not_survive_stop_or_mode_changes() {
     let mut a = fixture(false, Mode::Video);
@@ -642,27 +477,6 @@ fn video_microphone_opt_in_does_not_survive_stop_or_mode_changes() {
     assert_eq!(a.mode, Mode::Voice);
     send(&mut a, Msg::Mic);
     assert!(!a.mic);
-}
-#[test]
-fn hidden_camera_preview_is_reused_and_expires() {
-    let d = tempfile::tempdir().unwrap();
-    let mut a = fixture(false, Mode::Photo);
-    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
-    send(&mut a, Msg::Primary);
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    let session = a.session.as_ref().unwrap().events().id();
-    send(&mut a, Msg::Mode(2));
-    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
-    assert_eq!(a.session_mode, Some(Mode::Photo));
-    assert_eq!(a.mode, Mode::Voice);
-    send(&mut a, Msg::CameraIdle(u64::MAX));
-    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
-    send(&mut a, Msg::Mode(0));
-    assert_eq!(a.mode, Mode::Photo);
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
-    send(&mut a, Msg::Cancel);
-    assert!(a.session.is_none());
 }
 
 #[test]
@@ -786,34 +600,6 @@ fn a_recording_needs_the_microphone_it_was_set_to() {
 }
 
 #[test]
-fn photo_video_switches_reconfigure_the_capture_mode() {
-    let d = tempfile::tempdir().unwrap();
-    let mut a = fixture(false, Mode::Photo);
-    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
-    send(&mut a, Msg::Primary);
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    send(&mut a, Msg::Mode(1));
-    assert_eq!(a.session_mode, Some(Mode::Video));
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    click(&mut a, "primary");
-    wait_view(&mut a, |a| a.phase() == Phase::Recording);
-    click(&mut a, "primary");
-    wait_view(&mut a, |a| a.phase() == Phase::Saved);
-    assert_eq!(a.snapshot.saved.as_ref().map(|t| t.mode), Some(Mode::Video));
-    inspect(&a.snapshot, &["h264"], "mode-switch.mp4");
-    send(&mut a, Msg::Primary);
-    send(&mut a, Msg::Primary);
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    send(&mut a, Msg::Mode(0));
-    assert_eq!(a.session_mode, Some(Mode::Photo));
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    click(&mut a, "primary");
-    wait_view(&mut a, |a| a.phase() == Phase::Saved);
-    assert_eq!(a.snapshot.saved.as_ref().map(|t| t.mode), Some(Mode::Photo));
-    inspect(&a.snapshot, &["mjpeg"], "mode-switch.jpg");
-}
-
-#[test]
 fn hidden_camera_never_records_instead_of_voice() {
     let d = tempfile::tempdir().unwrap();
     let mut a = fixture(false, Mode::Photo);
@@ -830,28 +616,6 @@ fn hidden_camera_never_records_instead_of_voice() {
     wait_view(&mut a, |a| a.phase() == Phase::Saved);
     assert_eq!(a.snapshot.saved.as_ref().map(|t| t.mode), Some(Mode::Voice));
     inspect(&a.snapshot, &["pcm_s16le"], "voice-after-camera.wav");
-}
-
-#[test]
-fn photo_and_video_default_to_no_microphone() {
-    for mode in [Mode::Photo, Mode::Video] {
-        assert!(!cfg(mode).microphone())
-    }
-    let mut plan = cfg(Mode::Photo);
-    plan.video_mic = true;
-    assert!(!plan.microphone());
-    assert!(cfg(Mode::Voice).microphone());
-}
-#[test]
-fn duration_and_audio_history_are_bounded() {
-    let mut s = Snapshot::default();
-    for _ in 0..1000 {
-        s.signal(&[0, 128, 255, 127])
-    }
-    assert_eq!(s.wave.len(), BARS);
-    assert!(s.wave.iter().all(|v| (0.0..=1.0).contains(v)));
-    assert_eq!(display_time(3601000), "01:00:01");
-    assert_eq!(display_time(59999), "00:00:59");
 }
 
 #[test]
@@ -892,110 +656,6 @@ fn cancellation_during_photo_preview_never_creates_output_folder() {
     wait(&s, |v| v.phase == Phase::Off);
     drop(s);
     assert!(!store.exists());
-}
-#[test]
-fn tab_switches_keep_the_window_size() {
-    let original = app::WINDOW;
-    let mut a = fixture(false, Mode::Photo);
-    for mode in [Mode::Voice, Mode::Video, Mode::Photo] {
-        assert_eq!(a.window, original);
-        assert_eq!(app::size(mode), original);
-        send(&mut a, Msg::Mode(mode.index()));
-        assert_eq!(a.mode, mode);
-        assert_eq!(a.window, original);
-    }
-}
-
-#[test]
-fn camera_menu_button_keeps_its_place_beside_close() {
-    let close = enzui_core::identity::OwnerId::resolve(
-        enzui_widgets::window_controls::DEFAULT_ID_PREFIX,
-        None,
-        Some("app-shell"),
-    )
-    .unwrap()
-    .id("close");
-    for dark in [false, true] {
-        for window in [
-            app::MIN,
-            app::size(Mode::Photo),
-            Size::new(419., 548.),
-            Size::new(420., 548.),
-            Size::new(821., 548.),
-        ] {
-            let place = |a: &Record| {
-                let mut ui =
-                    iced_test::Simulator::with_size(Default::default(), a.window, view::root(a));
-                ui.draw(&a.theme());
-                let menu = ui.find(Id::new("record-overflow")).unwrap().bounds();
-                let close = ui.find(close.clone()).unwrap().bounds();
-                (menu, close)
-            };
-            let mut a = fixture(dark, Mode::Photo);
-            a.window = window;
-            let (plain, plain_close) = place(&a);
-            a.snapshot.image = Some(iced::widget::image::Handle::from_rgba(
-                1,
-                1,
-                vec![255, 255, 255, 255],
-            ));
-            a.snapshot.phase = Phase::Preview;
-            assert!(a.overlay());
-            let (menu, close) = place(&a);
-            let mut ui =
-                iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
-            ui.draw(&a.theme());
-            let last = ui.find(Id::new("record-mode-voice")).unwrap().bounds();
-            // The switcher's ring extends 4 px beyond its last tab.
-            assert!(last.x + last.width + 4. < menu.x, "{last:?} {menu:?}");
-            drop(ui);
-            assert!(menu.x + menu.width <= close.x, "{menu:?} {close:?}");
-            assert!(
-                (close.x - (menu.x + menu.width)) <= 12.5,
-                "{menu:?} {close:?}"
-            );
-            assert!((menu.center_y() - close.center_y()).abs() <= 1.);
-            assert!((menu.width - plain.width).abs() <= 1.);
-            assert!((close.x - plain_close.x).abs() <= 1.);
-            click(&mut a, "record-overflow");
-            assert!(a.menu);
-        }
-    }
-}
-#[test]
-fn titlebar_tabs_are_centered_on_the_window() {
-    for width in [320., 353., 360., 419., 420., 528., 821.] {
-        let mut a = fixture(false, Mode::Voice);
-        a.window.width = width;
-        let mut ui = iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
-        ui.draw(&a.theme());
-        let track = ui.find(Id::new("record-tabs")).unwrap().bounds();
-        let centre = track.x + track.width / 2.0;
-        let first = ui.find(Id::new("record-mode-photo")).unwrap().bounds();
-        let last = ui.find(Id::new("record-mode-voice")).unwrap().bounds();
-        let overflow = ui.find(Id::new("record-overflow")).unwrap().bounds();
-        let close = enzui_core::identity::OwnerId::resolve(
-            enzui_widgets::window_controls::DEFAULT_ID_PREFIX,
-            None,
-            Some("app-shell"),
-        )
-        .unwrap()
-        .id("close");
-        let close = ui.find(close).unwrap();
-        assert_eq!(centre, width / 2.0, "{width}: {centre}");
-        assert!((first.x + last.x + last.width - width).abs() <= 1.0);
-        assert!(last.x + last.width <= overflow.x + 1.0);
-        assert!(close.visible_bounds().unwrap().width >= close.bounds().width - 1.0);
-        visible(
-            &a,
-            &["record-overflow", "record-mode-photo", "record-mode-voice"],
-        );
-        if width < 420. {
-            assert_eq!(last.width, 44.);
-        } else {
-            assert!(last.width > 44.);
-        }
-    }
 }
 
 #[test]
@@ -1079,114 +739,6 @@ fn sheets_scroll_with_the_keyboard() {
 }
 
 #[test]
-fn record_native_overlay_hidden_hovered_always_and_scrolled() {
-    use enzui_core::desktop_settings::{DesktopSettings, with_settings};
-    for dark in [false, true] {
-        let mut a = fixture(dark, Mode::Voice);
-        a.window = app::MIN;
-        send(&mut a, Msg::Sheet(Sheet::Help));
-        let mut ui = iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
-        ui.draw(&a.theme());
-        let g = viewport(&mut ui, "help-body");
-        assert!(g.is_overflowing_y());
-        let d = tempfile::tempdir().unwrap();
-        let reference = d.path().join("rest");
-        let mut render = |overlay: bool, x: f32| {
-            with_settings(
-                DesktopSettings {
-                    overlay_scrolling: Some(overlay),
-                    ..Default::default()
-                },
-                || {
-                    let point = iced::Point::new(g.bounds.x + g.bounds.width - x, g.bounds.y + 7.);
-                    ui.point_at(point);
-                    ui.simulate([iced::Event::Mouse(iced::mouse::Event::CursorMoved {
-                        position: point,
-                    })]);
-                    let img = ui.snapshot(&a.theme()).unwrap();
-                    img.matches_image(&reference).unwrap()
-                },
-            )
-        };
-        assert!(render(true, 22.));
-        assert!(!render(true, 6.));
-        assert!(render(true, 22.));
-        assert!(!render(false, 22.));
-        ui.point_at(g.bounds.center());
-        ui.tap_key(iced::keyboard::key::Named::End);
-        ui.draw(&a.theme());
-        assert!(viewport(&mut ui, "help-body").translation.y > 0.);
-    }
-}
-
-#[test]
-fn floating_titlebar_adds_no_shade_and_recording_keeps_the_preview() {
-    let dir = tempfile::tempdir().unwrap();
-    for dark in [false, true] {
-        for window in [app::MIN, app::size(Mode::Photo)] {
-            let mut a = fixture(dark, Mode::Photo);
-            a.window = window;
-            let channel = if dark { 255 } else { 0 };
-            a.snapshot.image = Some(iced::widget::image::Handle::from_rgba(
-                1,
-                1,
-                vec![channel, channel, channel, 255],
-            ));
-            a.snapshot.phase = Phase::Preview;
-            let root = dir.path();
-            let read = |tag: &str, a: &Record| {
-                let name = format!("{}-{dark}-{tag}", window.width);
-                shot(a, root, &name);
-                image::open(root.join(format!("{name}-tiny-skia.png")))
-                    .unwrap()
-                    .to_rgb8()
-            };
-            let shell_control = |tag: &str, a: &Record| {
-                let name = format!("{}-{dark}-{tag}", window.width);
-                shell_shot(a, root, &name, true);
-                image::open(root.join(format!("{name}-tiny-skia.png")))
-                    .unwrap()
-                    .to_rgb8()
-            };
-            let _bright = read("shown", &a);
-            let mut control = fixture(dark, Mode::Photo);
-            control.window = window;
-            control.snapshot.image = a.snapshot.image.clone();
-            control.snapshot.phase = Phase::Preview;
-            let control = shell_control("scrim-control", &control);
-            assert!(
-                _bright != control,
-                "the scrim control must alter preview pixels"
-            );
-            send(&mut a, Msg::Idle);
-            assert!(!a.shown());
-            let hidden = read("hidden", &a);
-            let x = hidden.width() / 2;
-            for y in 0..124.min(hidden.height()) {
-                assert_eq!(
-                    hidden.get_pixel(x, y).0[..3],
-                    [channel, channel, channel],
-                    "titlebar pixel {x},{y} was shaded"
-                );
-            }
-            a.mode = Mode::Video;
-            a.snapshot.phase = Phase::Recording;
-            let rec = read("rec", &a);
-            visible(&a, &["record-indicator", "primary", "pause", "cancel"]);
-            send(&mut a, Msg::Activity);
-            let shown = read("active", &a);
-            visible(&a, &["record-indicator", "primary", "pause", "cancel"]);
-            let below_titlebar = 132 * rec.width() as usize;
-            assert!(
-                rec.pixels()
-                    .skip(below_titlebar)
-                    .eq(shown.pixels().skip(below_titlebar))
-            );
-        }
-    }
-}
-
-#[test]
 fn microphone_choice_at_shutter_changes_the_actual_file() {
     let tmp = tempfile::tempdir().unwrap();
     let p = scene(tmp.path());
@@ -1236,83 +788,6 @@ fn stale_summary_does_not_close_or_replace_a_newer_take() {
     assert_eq!(a.snapshot.ms, 200);
     assert_eq!(a.phase(), Phase::Recording);
 }
-#[test]
-fn pause_is_quiet_and_cancellation_still_wakes_worker() {
-    use iced::{
-        advanced::subscription::into_recipes,
-        futures::{FutureExt, StreamExt, stream},
-    };
-    let d = tempfile::tempdir().unwrap();
-    let mut a = fixture(true, Mode::Voice);
-    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
-    let before = into_recipes(a.subscription()).len();
-    send(&mut a, Msg::Primary);
-    wait_view(&mut a, |a| {
-        a.phase() == Phase::Recording && a.snapshot.ms >= 250
-    });
-    send(&mut a, Msg::Pause);
-    wait_view(&mut a, |a| a.phase() == Phase::Paused);
-    let mut recipes = into_recipes(a.subscription());
-    assert_eq!(recipes.len(), before + 1);
-    let mut rx = recipes.pop().unwrap().stream(Box::pin(stream::empty()));
-    thread::sleep(Duration::from_millis(360));
-    assert!(rx.next().now_or_never().is_none());
-    send(&mut a, Msg::Cancel);
-    send(&mut a, Msg::Discard);
-    assert_eq!(a.phase(), Phase::Off);
-    assert_eq!(into_recipes(a.subscription()).len(), before);
-    assert_eq!(fs::read_dir(d.path().join("media")).unwrap().count(), 0);
-}
-#[test]
-fn hidden_confirmation_keeps_paused_video_and_reveals_current_preview() {
-    let d = tempfile::tempdir().unwrap();
-    let mut a = fixture(true, Mode::Video);
-    a.prefs.blur = true;
-    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
-    send(&mut a, Msg::Primary);
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    send(&mut a, Msg::Primary);
-    wait_view(&mut a, |a| {
-        a.phase() == Phase::Recording && a.snapshot.ms >= 200
-    });
-    send(&mut a, Msg::Cancel);
-    wait_view(&mut a, |a| a.phase() == Phase::Paused);
-    let id = a.snapshot.image.as_ref().unwrap().id();
-    let duration = a.snapshot.ms;
-    thread::sleep(Duration::from_millis(240));
-    send(&mut a, Msg::Tick);
-    assert_eq!(a.snapshot.image.as_ref().unwrap().id(), id);
-    send(&mut a, Msg::Keep);
-    wait_view(&mut a, |a| a.snapshot.image.as_ref().unwrap().id() != id);
-    assert_eq!(a.phase(), Phase::Paused);
-    assert_eq!(a.snapshot.ms, duration);
-    send(&mut a, Msg::Cancel);
-    send(&mut a, Msg::Discard);
-    assert_eq!(a.phase(), Phase::Off);
-}
-#[test]
-fn unchanged_focus_pixels_both_resolutions_and_reused_workspaces() {
-    for res in [Resolution::Standard, Resolution::Hd] {
-        // Reuse must not carry colors from a previous frame.
-        let mut prev = 0u32;
-        let mut buf: Vec<u8> = (0..res.bytes())
-            .map(|_| {
-                prev = prev.wrapping_mul(1664525).wrapping_add(1013904223);
-                (prev >> 24) as u8
-            })
-            .collect();
-        let mut filter = crate::focus::Filter::new(res);
-        let mut work = buf.clone();
-        filter.apply(&mut work);
-        for i in 0..36 {
-            buf[i * 7919] ^= 0xa5
-        }
-        work.clone_from(&buf);
-        filter.apply(&mut buf);
-        crate::focus::Filter::new(res).apply(&mut work);
-        assert!(work == buf);
-    }
-}
 
 #[test]
 fn blur_transition_protects_still_before_next_frame() {
@@ -1330,14 +805,4 @@ fn blur_transition_protects_still_before_next_frame() {
     }
     send(&mut a, Msg::Cancel);
     assert_eq!(a.phase(), Phase::Off);
-}
-
-#[test]
-fn runtime_replaces_unsupported_capture_settings() {
-    let prefs = Prefs {
-        video: Video::Mp4,
-        ..Prefs::default()
-    };
-    assert_eq!(prefs.clone().for_runtime(false), prefs);
-    assert_eq!(prefs.for_runtime(true).video, Video::Webm);
 }

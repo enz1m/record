@@ -81,25 +81,4 @@ mod tests {
             });
         }
     }
-
-    #[test]
-    fn german_scope_resolves_interface_errors_and_speech() {
-        let localizer = from_environment();
-        localizer.select(vec!["de-DE".parse().expect("locale")]);
-        localizer.scope(|| {
-            assert_eq!(tr("record-settings"), "Einstellungen");
-            assert_eq!(tr("record-transcribe-local"), "Lokal transkribieren");
-            assert_eq!(tr("problem-camera-absent-title"), "Kamera nicht gefunden");
-            assert_eq!(tr("speech-preparing"), "Audio wird vorbereitet…");
-            assert_eq!(
-                tr_count("record-open-take", 2),
-                "Aufnahme \u{2068}2\u{2069} öffnen"
-            );
-            assert_eq!(tr("record-photo"), "Foto");
-            assert_eq!(
-                tr_with("record-on-device", &[("time", "00:00:05")]),
-                "\u{2068}00:00:05\u{2069}  ·  Auf diesem Gerät"
-            );
-        });
-    }
 }

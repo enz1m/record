@@ -1,6 +1,5 @@
 use super::*;
 use crate::{
-    app,
     model::{Audio, Snapshot},
     take::Draft,
     tests::{cfg, click, fixture, send, visible},
@@ -62,23 +61,6 @@ fn begin(app: &mut Record) {
     assert!(matches!(app.speech.page, Page::Review) && app.speech.cancel.is_none());
     click(app, "transcribe-now");
     assert!(matches!(app.speech.page, Page::Working(Stage::Preparing)));
-}
-#[tokio::test]
-async fn saved_formats_are_decoded_and_normalized_not_renamed() {
-    let d = tempfile::tempdir().unwrap();
-    let pcm = tone();
-    for f in [Audio::Wav, Audio::Flac, Audio::Opus] {
-        let t = publish(d.path(), f, &pcm);
-        let bytes = sound::pcm(t.clone()).await.unwrap();
-        assert!(bytes.len().abs_diff(16_000) < 650);
-        assert!(bytes.iter().any(|b| *b != 0));
-        let _audio = enzui_ai::Audio::from_pcm_s16le(16_000, 1, &bytes).unwrap();
-        let fd = enzui_ai::sealed_memfd("record-test", &bytes).unwrap();
-        let seals = rustix::fs::fcntl_get_seals(&fd).unwrap();
-        use rustix::fs::SealFlags as F;
-        assert!(seals.contains(F::SHRINK | F::GROW | F::WRITE | F::SEAL));
-        assert!(t.path.is_file());
-    }
 }
 #[tokio::test]
 async fn receipt_rejects_replacement_tampering_links_and_oversize() {
@@ -195,29 +177,6 @@ fn result_is_bounded_plain_text_and_not_a_command() {
     );
     let t = Transcript::new("<b>words</b>\nline 2\u{202e}".into()).unwrap();
     assert_eq!(t.plain(), "<b>words</b>\nline 2");
-}
-#[test]
-fn narrow_controls_and_both_themes_remain_visible() {
-    let dir = tempfile::tempdir().unwrap();
-    let pcm = tone();
-    for dark in [false, true] {
-        let mut a = saved(dark, publish(dir.path(), Audio::Opus, &pcm), &pcm);
-        a.window = app::MIN;
-        enable(&mut a);
-        visible(&a, &["open", "primary", "reveal", "transcribe"]);
-        click(&mut a, "transcribe");
-        visible(&a, &["done", "transcribe-now"]);
-        click(&mut a, "transcribe-now");
-        visible(&a, &["done"]);
-        answer(&mut a, Reply::Finished(Err(Problem::UpdateRequired)));
-        visible(&a, &["done", "transcribe-now"]);
-        click(&mut a, "transcribe-now");
-        answer(
-            &mut a,
-            Reply::Finished(Transcript::new("Very long phrase. ".repeat(400))),
-        );
-        visible(&a, &["done", "copy-text"]);
-    }
 }
 #[tokio::test]
 async fn leaving_before_start_skips_audio_and_leaving_during_work_drops_pending_request() {

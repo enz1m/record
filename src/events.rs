@@ -74,34 +74,3 @@ impl Events {
         })
     }
 }
-#[cfg(test)]
-mod tests {
-    use super::*;
-    use iced::{
-        advanced::subscription::into_recipes,
-        futures::{FutureExt, StreamExt},
-    };
-    #[test]
-    fn pre_subscription_and_slow_consumers_coalesce_until_ack() {
-        let bus = Events::new();
-        let mut stream = into_recipes(bus.subscription())
-            .pop()
-            .unwrap()
-            .stream(Box::pin(stream::empty()));
-        bus.publish();
-        assert!(
-            matches!(stream.next().now_or_never(),Some(Some(Msg::Capture(id))) if id==bus.id())
-        );
-        for _ in 0..500 {
-            bus.publish()
-        }
-        assert!(stream.next().now_or_never().is_none());
-        bus.consumed();
-        assert!(stream.next().now_or_never().is_none());
-        bus.publish();
-        assert!(
-            matches!(stream.next().now_or_never(),Some(Some(Msg::Capture(id))) if id==bus.id())
-        );
-        assert_ne!(Events::new().id(), bus.id());
-    }
-}

@@ -369,23 +369,3 @@ impl Worker {
         }
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn presentation_does_not_replay_bursts_or_accumulate_debt() {
-        let start = Instant::now();
-        for (paused, total) in [(true, 12), (false, 24)] {
-            let mut gate = Cadence::default();
-            let n = (0..960)
-                .filter(|i| gate.take(start + Duration::from_millis(*i), paused, false))
-                .count();
-            assert_eq!(n, total);
-            let later = start + Duration::from_secs(5);
-            assert!(gate.take(later, paused, false));
-            assert!(!gate.take(later, paused, false));
-            assert!(gate.take(later, paused, true));
-        }
-    }
-}

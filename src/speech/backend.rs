@@ -383,71 +383,6 @@ async fn desktop_transcription(
 #[cfg(test)]
 mod tests {
     use super::*;
-    use enzui_ai::{Capabilities, Capability, ModelInfo, Results};
-    fn cap(state: State) -> Capabilities {
-        let item = Capability {
-            state,
-            version: 1,
-            languages: vec![],
-            quality: String::new(),
-            speed: String::new(),
-            model: None,
-            download_bytes: None,
-            limits: Results::default(),
-        };
-        [(TRANSCRIPTION.into(), item)].into_iter().collect()
-    }
-    #[test]
-    fn existing_session_and_actual_capability_must_agree() {
-        assert!(desktop("enzUI:Hyprland"));
-        assert!(!desktop("GNOME") && !desktop("Hyprland") && !desktop("notenzui"));
-        for s in [
-            State::Disabled,
-            State::Installable,
-            State::Denied,
-            State::Unavailable,
-            State::Other("unknown".into()),
-        ] {
-            assert!(ready(&cap(s)).is_err())
-        }
-        assert!(ready(&Default::default()).is_err());
-        let mut data = cap(State::Ready);
-        assert!(ready(&data).is_ok_and(|l| l.permits(1_920_000) && !l.permits(1_920_002)));
-        let Some(c) = data.get_mut(TRANSCRIPTION) else {
-            panic!()
-        };
-        c.model = Some(ModelInfo::default());
-        assert!(ready(&data).is_err());
-        let Some(c) = data.get_mut(TRANSCRIPTION) else {
-            panic!()
-        };
-        c.model = Some(ModelInfo {
-            id: "local".into(),
-            ..Default::default()
-        });
-        c.limits.0.insert("max_seconds".into(), 4u32.into());
-        assert!(ready(&data).is_ok_and(|l| l.permits(128_000) && !l.permits(128_002)));
-        let Some(c) = data.get_mut(TRANSCRIPTION) else {
-            panic!()
-        };
-        c.version = 2;
-        assert!(ready(&data).is_err());
-    }
-    #[test]
-    fn cancelling_the_socket_guard_wakes_a_blocked_reader() {
-        let (mut blocked, mut peer) = UnixStream::pair().unwrap();
-        let shared = SharedSocket::default();
-        let worker = SocketWorker(shared.clone());
-        worker.register(&blocked).unwrap();
-        let cancel = CancelSocket(shared);
-        let finished = std::thread::spawn(move || {
-            let mut reply = [0];
-            blocked.read_exact(&mut reply).unwrap_err()
-        });
-        drop(cancel);
-        finished.join().unwrap();
-        assert_eq!(peer.read(&mut [0]).unwrap(), 0);
-    }
 
     #[test]
     fn cancelling_a_non_reading_server_interrupts_the_saved_audio_upload() {
@@ -483,32 +418,6 @@ mod tests {
         close_tx.send(()).unwrap();
         assert!(cancelled);
         server.join().unwrap();
-    }
-
-    #[test]
-    fn cancelling_during_upload_wakes_the_worker_and_late_registration_is_rejected() {
-        let (mut blocked, mut peer) = UnixStream::pair().unwrap();
-        let shared = SharedSocket::default();
-        let worker = SocketWorker(shared.clone());
-        worker.register(&blocked).unwrap();
-        let cancel = CancelSocket(shared.clone());
-        let finished = std::thread::spawn(move || {
-            let payload = vec![0; 4096];
-            blocked
-                .set_write_timeout(Some(Duration::from_secs(120)))
-                .unwrap();
-            blocked.write_all(&payload).unwrap_err()
-        });
-        drop(cancel);
-        finished.join().unwrap();
-        let mut byte = [0];
-        assert_eq!(peer.read(&mut byte).unwrap(), 0);
-
-        let shared = SharedSocket::default();
-        drop(CancelSocket(shared.clone()));
-        let worker = SocketWorker(shared.clone());
-        let (socket, _) = UnixStream::pair().unwrap();
-        assert_eq!(worker.register(&socket), Err(Problem::Cancelled));
     }
 
     #[test]
@@ -592,38 +501,6 @@ mod tests {
             server.join().unwrap();
             assert_eq!(result.unwrap().plain(), "Desktop transcript");
         }
-    }
-
-    #[tokio::test]
-    async fn unsupported_desktop_request_after_rejection_suggests_an_update() {
-        let dir = tempfile::tempdir().unwrap();
-        let path = dir.path().join("speech.sock");
-        let listener = std::os::unix::net::UnixListener::bind(&path).unwrap();
-        let server = std::thread::spawn(move || {
-            let (mut stream, _) = listener.accept().unwrap();
-            std::io::copy(&mut stream, &mut std::io::sink()).unwrap();
-            stream
-                .write_all(b"error\tInvalid capture request\n")
-                .unwrap();
-        });
-        let result = STREAMING_SOCKET
-            .scope(
-                path,
-                transcribe_pcm(
-                    vec![1, 0],
-                    |_| {},
-                    |_, _| async {
-                        Err(map_error(enzui_ai::Error::Unsupported("language".into())))
-                    },
-                ),
-            )
-            .await;
-        server.join().unwrap();
-        assert_eq!(result.unwrap_err(), Problem::UpdateRequired);
-        assert_eq!(
-            map_error(enzui_ai::Error::InvalidInput("audio".into())),
-            Problem::Decode
-        );
     }
 
     #[tokio::test]

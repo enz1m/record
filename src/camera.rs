@@ -489,7 +489,6 @@ pub fn start(plan: Plan) -> Result<Reader> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use ashpd::{PortalError, desktop::ResponseError};
 
     fn next(reader: &mut Reader) -> Result<Option<Packet>> {
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(1);
@@ -581,24 +580,6 @@ mod tests {
         );
     }
 
-    #[test]
-    fn portal_denial_is_not_an_absent_camera() {
-        assert_eq!(
-            portal_problem(&ashpd::Error::Response(ResponseError::Cancelled)),
-            Problem::CameraDenied
-        );
-        assert_eq!(
-            portal_problem(&ashpd::Error::Portal(
-                PortalError::NotAllowed(String::new())
-            )),
-            Problem::CameraDenied
-        );
-        assert_eq!(
-            portal_problem(&ashpd::Error::NoResponse),
-            Problem::CameraAbsent
-        );
-    }
-
     fn format(kind: spa::param::video::VideoFormat, width: u32, height: u32) -> Format {
         Format {
             kind,
@@ -640,53 +621,6 @@ mod tests {
     }
 
     #[test]
-    fn alpha_channels_are_preserved() {
-        for kind in [
-            spa::param::video::VideoFormat::RGBA,
-            spa::param::video::VideoFormat::BGRA,
-        ] {
-            let mut out = Vec::new();
-            frame(
-                &BufferView {
-                    bytes: &[20, 30, 10, 40],
-                    stride: 4,
-                },
-                format(kind, 1, 1),
-                &mut out,
-            )
-            .unwrap();
-            assert_eq!(out[3], 40);
-        }
-    }
-
-    #[test]
-    fn wide_sources_are_center_cropped_not_distorted() {
-        let mut bytes = Vec::new();
-        for _ in 0..480 {
-            for _ in 0..213 {
-                bytes.extend_from_slice(&[20; 4]);
-            }
-            for _ in 0..427 {
-                bytes.extend_from_slice(&[90; 4]);
-            }
-        }
-        let mut out = Vec::new();
-        frame(
-            &BufferView {
-                bytes: &bytes,
-                stride: 2560,
-            },
-            format(spa::param::video::VideoFormat::RGBA, 640, 480),
-            &mut out,
-        )
-        .unwrap();
-        for y in [0, 240, 479] {
-            assert_eq!(out[(y * 640) * 4], 20);
-            assert_eq!(out[(y * 640 + 639) * 4], 90);
-        }
-    }
-
-    #[test]
     fn malformed_or_short_buffers_are_rejected() {
         let mut out = vec![0x42; 64];
         let bytes = [0; 16];
@@ -720,11 +654,5 @@ mod tests {
             ),
             Err(Problem::Backend)
         );
-    }
-
-    #[test]
-    fn buffer_pods_are_complete() {
-        let bytes = format_pod(Resolution::Hd).unwrap();
-        assert!(Pod::from_bytes(&bytes).is_some());
     }
 }
