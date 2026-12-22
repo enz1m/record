@@ -278,6 +278,15 @@ fn closing_without_an_answer_keeps_the_recording_for_the_next_start() {
     }
 }
 #[test]
+fn a_stream_moved_to_the_computers_own_sound_has_lost_its_microphone() {
+    let outputs = r#"[{"source":7,"properties":{"application.process.id":"12"}},
+        {"source":9,"properties":{"application.process.id":"40"}}]"#;
+    let sources = "7\tspeakers.monitor\tPipeWire\n9\tdesk\tPipeWire\n";
+    let records = |pid| crate::pipeline::records_microphone(outputs, sources, pid);
+    assert!(!records(12) && records(40) && records(99));
+    assert!(!crate::pipeline::records_microphone(outputs, "", 40));
+}
+#[test]
 fn refuse_existing_output_and_folder_redirects() {
     let d = tempfile::tempdir().unwrap();
     let target = d.path().join("take");

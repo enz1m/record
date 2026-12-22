@@ -3,6 +3,7 @@
 ## Unreleased
 
 - A recording is kept when the microphone or camera goes away, the disk is nearly full, the session ends or Record is closed by force. Record says what happened, at once or when you next open it, and also finds recordings that earlier versions left behind.
+- When the only microphone is unplugged, the recording ends. Before, it went on with the sound the computer plays.
 - The computer no longer goes to sleep by itself during a recording.
 - File names begin with Photo, Video or Voice in your language, not with an internal name.
 

@@ -3,7 +3,7 @@ use crate::{
     events::Events,
     focus,
     model::*,
-    pipeline::{self, Input, Reader, Result},
+    pipeline::{self, Input, Reader, Result, Route},
     take::{self, Draft},
 };
 use enzui_core::localization;
@@ -66,6 +66,7 @@ impl Session {
             filter: None,
             preview: Cadence::default(),
             heard: false,
+            sure: None,
             live: live.clone(),
             rx,
             snapshot: Snapshot {
@@ -209,6 +210,8 @@ struct Worker {
     preview: Cadence,
     /// Whether this take's microphone delivered anything but digital silence.
     heard: bool,
+    /// The samples that surely come from the microphone while its stream may have moved.
+    sure: Option<u64>,
 }
 impl Worker {
     fn publish(&self) {
@@ -323,6 +326,21 @@ impl Worker {
                 }
             }
             let mut changed = false;
+            while let Some(route) = self.mic.as_ref().and_then(Reader::route) {
+                progress = true;
+                let draft = self.draft.as_mut().ok_or(Problem::Empty)?;
+                match route {
+                    Route::Changed => {
+                        self.sure.get_or_insert(draft.samples());
+                    }
+                    Route::Kept => self.sure = None,
+                    Route::Lost => {
+                        draft.cut(self.sure.unwrap_or_default())?;
+                        self.snapshot.ms = draft.duration();
+                        return Err(Problem::Disconnected);
+                    }
+                }
+            }
             if let Some(mic) = &mut self.mic
                 && let Some(pcm) = mic.next()?
             {

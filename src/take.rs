@@ -181,6 +181,19 @@ impl Draft {
         self.samples += pcm.len() as u64 / 2;
         Ok(())
     }
+    /// Removes the sound after the first `samples`.
+    pub fn cut(&mut self, samples: u64) -> Result<()> {
+        if let Some(sound) = self.audio.as_mut()
+            && samples < self.samples
+        {
+            sound
+                .flush()
+                .and_then(|()| sound.get_ref().set_len(HEADER + samples * 2))
+                .map_err(|_| Problem::Storage)?;
+            self.samples = samples;
+        }
+        Ok(())
+    }
     pub fn is_empty(&self) -> bool {
         self.frames == 0 && self.samples == 0
     }
