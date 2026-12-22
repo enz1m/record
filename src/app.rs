@@ -148,6 +148,7 @@ impl Record {
             .and_then(Prefs::read)
             .unwrap_or_default()
             .for_runtime(sandboxed());
+        let localizer = enzui_core::localization::current();
         (
             Self {
                 desktop,
@@ -186,7 +187,12 @@ impl Record {
                     Task::none()
                 } else {
                     Task::perform(
-                        async { tokio::task::spawn_blocking(take::save_left_behind).await },
+                        async {
+                            tokio::task::spawn_blocking(move || {
+                                localizer.scope(take::save_left_behind)
+                            })
+                            .await
+                        },
                         |takes| Msg::LeftBehind(takes.unwrap_or_default()),
                     )
                 },

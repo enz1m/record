@@ -6,6 +6,7 @@ use crate::{
     pipeline::{self, Input, Reader, Result},
     take::{self, Draft},
 };
+use enzui_core::localization;
 use iced::widget::image::Handle;
 use std::{
     path::PathBuf,
@@ -75,33 +76,37 @@ impl Session {
             mic: None,
             draft: None,
         };
+        // The file name uses the language of the window.
+        let localizer = localization::current();
         let thread = thread::Builder::new()
             .name("record-capture".into())
             .spawn(move || {
-                let result =
-                    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.run()))
-                        .unwrap_or(Err(Problem::Disconnected));
-                worker.cam.take();
-                worker.mic.take();
-                // An input that fails ends the recording; what it holds is kept.
-                let result = match result {
-                    Err(err)
-                        if worker.snapshot.phase != Phase::Saving
-                            && worker.draft.as_ref().is_some_and(|d| !d.is_empty()) =>
-                    {
-                        worker.snapshot.stopped = Some(err);
-                        worker.finish()
+                localizer.scope(|| {
+                    let result =
+                        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| worker.run()))
+                            .unwrap_or(Err(Problem::Disconnected));
+                    worker.cam.take();
+                    worker.mic.take();
+                    // An input that fails ends the recording; what it holds is kept.
+                    let result = match result {
+                        Err(err)
+                            if worker.snapshot.phase != Phase::Saving
+                                && worker.draft.as_ref().is_some_and(|d| !d.is_empty()) =>
+                        {
+                            worker.snapshot.stopped = Some(err);
+                            worker.finish()
+                        }
+                        result => result,
+                    };
+                    if let Err(err) = result {
+                        worker.snapshot.recovery = worker.draft.take().and_then(Draft::recover);
+                        worker.snapshot.problem = Some(err);
+                        worker.snapshot.phase = Phase::Error;
+                        worker.snapshot.image = None;
                     }
-                    result => result,
-                };
-                if let Err(err) = result {
-                    worker.snapshot.recovery = worker.draft.take().and_then(Draft::recover);
-                    worker.snapshot.problem = Some(err);
-                    worker.snapshot.phase = Phase::Error;
-                    worker.snapshot.image = None;
-                }
-                worker.draft.take();
-                worker.publish()
+                    worker.draft.take();
+                    worker.publish()
+                })
             })
             .map_err(|_| Problem::Backend)?;
         Ok(Self {
