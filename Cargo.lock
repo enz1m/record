@@ -1060,7 +1060,7 @@ dependencies = [
 [[package]]
 name = "enzui-ai"
 version = "0.1.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "futures-util",
  "rustix",
@@ -1072,7 +1072,7 @@ dependencies = [
 [[package]]
 name = "enzui-clipboard"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "enzui-core",
  "enzui-security",
@@ -1086,7 +1086,7 @@ dependencies = [
 [[package]]
 name = "enzui-clipboard-runtime"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "enzui-clipboard",
  "enzui-core",
@@ -1102,7 +1102,7 @@ dependencies = [
 [[package]]
 name = "enzui-core"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "accesskit",
  "ashpd",
@@ -1150,17 +1150,17 @@ dependencies = [
 [[package]]
 name = "enzui-icons"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 
 [[package]]
 name = "enzui-parent-lease"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 
 [[package]]
 name = "enzui-security"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "rustix",
 ]
@@ -1168,7 +1168,7 @@ dependencies = [
 [[package]]
 name = "enzui-theme"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "iced_core",
  "iced_futures",
@@ -1178,7 +1178,7 @@ dependencies = [
 [[package]]
 name = "enzui-wayland"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "enzui-core",
  "enzui-parent-lease",
@@ -1191,7 +1191,7 @@ dependencies = [
 [[package]]
 name = "enzui-widgets"
 version = "0.3.0-alpha.1"
-source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#0dc9c8bee8d59e7e3ebd653546480039b78d7ec9"
+source = "git+https://github.com/enz1m/enzui.git?rev=fbc41f9fca7b053dcf129d046b0226b26026e304#fbc41f9fca7b053dcf129d046b0226b26026e304"
 dependencies = [
  "bytemuck",
  "enzui-clipboard",
