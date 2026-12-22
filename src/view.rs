@@ -187,7 +187,7 @@ fn titlebar<'a>(a: &Record) -> El<'a> {
     let overlay = a.overlay();
     let control =
         enzui_widgets::toolbar_icon::TitlebarAffordanceTokens::default().effective_control_size();
-    let reserve = enzui_widgets::window_controls::DEFAULT_CONTROL_SIZE + 8.0;
+    let reserve = enzui_widgets::window_controls::default_control_size() + 8.0;
     // Over the preview the switcher's ring and the menu button's backing are
     // both visible, so the switcher keeps clear of the menu button. The
     // centred band clears the wider side; at icon-only widths the floating
