@@ -350,7 +350,7 @@ fn body(a: &Record) -> El<'_> {
     }
     let mut rows = column![].height(Fill).width(Fill).spacing(10);
     if let Some(note) = &a.notice {
-        rows = rows.push(muted(note))
+        rows = rows.push(container(muted(note)).center_x(Fill))
     }
     let body = if let Some(problem) = a.snapshot.problem {
         failure(a, problem)
@@ -467,11 +467,24 @@ fn camera_off(a: &Record) -> El<'_> {
     } else {
         ("video", "record-video-preview")
     };
+    let picture = enz_icon(icon)
+        .size(if a.window.height > 400. { 46. } else { 34. })
+        .tint_theme_accent()
+        .into_element();
+    // A take from an earlier start has no picture to show behind its buttons.
+    if a.phase() == Phase::Saved {
+        let content = column![
+            picture,
+            heading(tr_with("record-saved", &[("mode", &a.mode.name())]), 22.),
+            muted(display_time(a.snapshot.ms)),
+            saved(a)
+        ]
+        .spacing(12)
+        .align_x(Alignment::Center);
+        return surface(container(content).center(Fill), 19.);
+    }
     let content = column![
-        enz_icon(icon)
-            .size(if a.window.height > 400. { 46. } else { 34. })
-            .tint_theme_accent()
-            .into_element(),
+        picture,
         heading(tr("record-camera-off"), 22.),
         muted(tr(hint)),
         with_options(

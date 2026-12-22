@@ -232,15 +232,50 @@ fn abort_removes_all_temporary_media() {
     }
 }
 #[test]
-fn input_loss_preserves_a_private_recovery_copy() {
+fn input_loss_saves_what_was_recorded() {
     let d = tempfile::tempdir().unwrap();
     let p = scene(d.path());
     let s = Session::start(cfg(Mode::Voice), Input::Lost(p), d.path().join("private")).unwrap();
-    let end = wait(&s, |v| v.phase == Phase::Error);
-    assert_eq!(end.problem, Some(Problem::Disconnected));
-    assert!(end.saved.is_none());
-    let r = end.recovery.unwrap();
-    assert!(r.join("audio.s16le").metadata().unwrap().len() > 8000);
+    let end = wait(&s, |v| v.phase == Phase::Saved);
+    assert_eq!(end.stopped, Some(Problem::Disconnected));
+    assert!(end.ms >= 500 && end.recovery.is_none());
+    inspect(&end, &["pcm_s16le"], "voice-after-loss.wav");
+}
+#[test]
+fn closing_without_an_answer_keeps_the_recording_for_the_next_start() {
+    let d = tempfile::tempdir().unwrap();
+    let store = d.path().join("private");
+    let staged = || {
+        fs::read_dir(&store)
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .find(|p| p.is_dir())
+    };
+    for (mode, codecs) in [
+        (Mode::Voice, &["pcm_s16le"][..]),
+        (Mode::Video, &["h264", "opus"]),
+    ] {
+        let mut plan = cfg(mode);
+        plan.video_mic = mode == Mode::Video;
+        let s = Session::start(plan, Input::Scene(scene(d.path())), store.clone()).unwrap();
+        if mode == Mode::Video {
+            wait(&s, |v| v.phase == Phase::Preview);
+            s.send(Control::Shutter {
+                microphone: true,
+                prefs: Box::default(),
+            });
+        }
+        wait(&s, |v| v.phase == Phase::Recording && v.ms >= 600);
+        assert!(crate::take::save_staged(&staged().unwrap(), mode).is_none());
+        drop(s);
+        let take = crate::take::save_staged(&staged().unwrap(), mode).unwrap();
+        assert!(take.duration >= 500 && staged().is_none());
+        let shot = Snapshot {
+            saved: Some(take),
+            ..Snapshot::default()
+        };
+        inspect(&shot, codecs, "left-behind");
+    }
 }
 #[test]
 fn refuse_existing_output_and_folder_redirects() {
@@ -513,8 +548,7 @@ fn hidden_camera_never_records_instead_of_voice() {
 }
 
 #[test]
-fn video_device_loss_leaves_playable_private_fragment() {
-    use std::os::unix::fs::PermissionsExt;
+fn video_device_loss_saves_what_was_recorded() {
     let d = tempfile::tempdir().unwrap();
     let p = scene(d.path());
     let s = Session::start(cfg(Mode::Video), Input::Lost(p), d.path().join("private")).unwrap();
@@ -523,21 +557,9 @@ fn video_device_loss_leaves_playable_private_fragment() {
         microphone: false,
         prefs: Box::default(),
     });
-    let end = wait(&s, |v| v.phase == Phase::Error);
-    assert_eq!(end.problem, Some(Problem::Disconnected));
-    assert!(end.saved.is_none());
-    let r = end.recovery.unwrap();
-    assert_eq!(
-        fs::metadata(&r).unwrap().permissions().mode() & 0o777,
-        0o700
-    );
-    let status = Command::new("/usr/bin/ffmpeg")
-        .args(["-nostdin", "-v", "error", "-xerror", "-i"])
-        .arg(r.join("camera.mkv"))
-        .args(["-f", "null", "-"])
-        .status()
-        .unwrap();
-    assert!(status.success());
+    let end = wait(&s, |v| v.phase == Phase::Saved);
+    assert_eq!(end.stopped, Some(Problem::Disconnected));
+    inspect(&end, &["h264"], "video-after-loss.mp4");
 }
 #[test]
 fn cancellation_during_photo_preview_never_creates_output_folder() {

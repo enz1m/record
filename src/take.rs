@@ -1,4 +1,7 @@
 //! Private staging, no-overwrite publication, cancellation and recovery.
+//!
+//! What is staged can be played at any time: a recording that could not be
+//! finished is published as it is, at once or when Record next starts.
 use crate::{
     model::*,
     pipeline::{self, Result, VideoSink},
@@ -6,10 +9,61 @@ use crate::{
 use std::{
     fs::{self, File},
     io::{BufWriter, Write},
-    os::unix::fs::{DirBuilderExt, OpenOptionsExt, PermissionsExt},
+    os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
 };
 use tempfile::TempDir;
+const PREFIX: &str = ".record-take-";
+const CAMERA: &str = "camera.mkv";
+const SOUND: &str = "audio.wav";
+/// Sound without a header, as earlier versions staged it.
+const RAW_SOUND: &str = "audio.s16le";
+const HEADER: u64 = 44;
+/// A recording ends while this much is left, so that it can still be saved.
+const MIN_FREE: u64 = 256 << 20;
+
+fn free_bytes(folder: &Path) -> Option<u64> {
+    let stat = rustix::fs::statvfs(folder).ok()?;
+    Some(stat.f_bavail.saturating_mul(stat.f_frsize))
+}
+pub fn disk_low(folder: &Path) -> bool {
+    free_bytes(folder).is_some_and(|free| free < MIN_FREE)
+}
+/// The header of a mono WAV file. Players read a file with the largest size to its end.
+fn wav_header(bytes: u64) -> [u8; HEADER as usize] {
+    let data = u32::try_from(bytes).unwrap_or(u32::MAX);
+    let rate = SAMPLE_RATE as u32;
+    let mut header = [0; HEADER as usize];
+    header[..4].copy_from_slice(b"RIFF");
+    header[4..8].copy_from_slice(&data.saturating_add(36).to_le_bytes());
+    header[8..16].copy_from_slice(b"WAVEfmt ");
+    header[16..20].copy_from_slice(&16_u32.to_le_bytes());
+    header[20..22].copy_from_slice(&1_u16.to_le_bytes());
+    header[22..24].copy_from_slice(&1_u16.to_le_bytes());
+    header[24..28].copy_from_slice(&rate.to_le_bytes());
+    header[28..32].copy_from_slice(&(rate * 2).to_le_bytes());
+    header[32..34].copy_from_slice(&2_u16.to_le_bytes());
+    header[34..36].copy_from_slice(&16_u16.to_le_bytes());
+    header[36..40].copy_from_slice(b"data");
+    header[40..].copy_from_slice(&data.to_le_bytes());
+    header
+}
+/// Writes the size of the sound into its header and returns that size.
+fn seal(sound: &File) -> std::io::Result<u64> {
+    let bytes = sound.metadata()?.len().saturating_sub(HEADER);
+    sound.write_all_at(&wav_header(bytes), 0)?;
+    Ok(bytes)
+}
+fn name(mode: Mode, at: &jiff::Zoned, token: &str, ext: &str) -> String {
+    format!(
+        "{} {} {token}.{ext}",
+        mode.name(),
+        at.strftime("%Y-%m-%d %H-%M-%S")
+    )
+}
+fn token(staging: &Path) -> Option<&str> {
+    staging.file_name()?.to_str()?.strip_prefix(PREFIX)
+}
 pub fn directory(mode: Mode) -> Result<PathBuf> {
     let root = match mode {
         Mode::Voice => dirs::audio_dir(),
@@ -42,6 +96,8 @@ pub fn sync_count(frames: u64, samples: u64) -> u8 {
 }
 pub struct Draft {
     dir: TempDir,
+    /// Tells a recording in progress from one that was left behind.
+    _lock: File,
     plan: Plan,
     video: Option<VideoSink>,
     audio: Option<BufWriter<File>>,
@@ -59,14 +115,16 @@ impl Draft {
             return Err(Problem::Storage);
         }
         let dir = tempfile::Builder::new()
-            .prefix(".record-take-")
+            .prefix(PREFIX)
             .tempdir_in(folder)
             .map_err(|_| Problem::Storage)?;
         fs::set_permissions(dir.path(), fs::Permissions::from_mode(0o700))
             .map_err(|_| Problem::Storage)?;
+        let lock = File::open(dir.path()).map_err(|_| Problem::Storage)?;
+        lock.try_lock().map_err(|_| Problem::Storage)?;
         let video = if plan.mode == Mode::Video {
             Some(VideoSink::new(
-                &dir.path().join("camera.mkv"),
+                &dir.path().join(CAMERA),
                 plan.prefs.video,
                 plan.prefs.resolution,
             )?)
@@ -74,19 +132,24 @@ impl Draft {
             None
         };
         let audio = if plan.microphone() {
-            Some(BufWriter::new(
+            let mut sound = BufWriter::new(
                 File::options()
                     .write(true)
                     .create_new(true)
                     .mode(0o600)
-                    .open(dir.path().join("audio.s16le"))
+                    .open(dir.path().join(SOUND))
                     .map_err(|_| Problem::Storage)?,
-            ))
+            );
+            sound
+                .write_all(&wav_header(u64::MAX))
+                .map_err(|_| Problem::Storage)?;
+            Some(sound)
         } else {
             None
         };
         Ok(Self {
             dir,
+            _lock: lock,
             plan,
             video,
             audio,
@@ -118,6 +181,9 @@ impl Draft {
         self.samples += pcm.len() as u64 / 2;
         Ok(())
     }
+    pub fn is_empty(&self) -> bool {
+        self.frames == 0 && self.samples == 0
+    }
     pub fn samples(&self) -> u64 {
         self.samples
     }
@@ -129,21 +195,24 @@ impl Draft {
         }
     }
     pub fn recover(mut self) -> Option<PathBuf> {
-        if self.duration() == 0 && self.samples == 0 {
+        if self.is_empty() {
             return None;
         }
         let _ = self.flush();
         Some(self.dir.keep())
     }
     fn flush(&mut self) -> Result<()> {
-        if let Some(mut a) = self.audio.take() {
-            a.flush().map_err(|_| Problem::Storage)?;
-            a.get_ref().sync_all().map_err(|_| Problem::Storage)?;
-        }
-        if let Some(s) = self.video.take() {
-            s.finish()?
-        }
-        Ok(())
+        // Both files are closed properly even if one of them fails.
+        let sound = self.audio.take().map_or(Ok(()), |mut a| {
+            let flushed = a.flush();
+            let sealed = seal(a.get_ref());
+            flushed
+                .and(sealed)
+                .and_then(|_| a.get_ref().sync_all())
+                .map_err(|_| Problem::Storage)
+        });
+        let picture = self.video.take().map_or(Ok(()), VideoSink::finish);
+        sound.and(picture)
     }
     fn encode(&self, out: &Path) -> Result<()> {
         let mut c = pipeline::ffmpeg();
@@ -154,24 +223,14 @@ impl Draft {
                 return Err(Problem::Empty);
             }
             c.args(["-protocol_whitelist", "file", "-f", "matroska", "-i"])
-                .arg(self.dir.path().join("camera.mkv"));
+                .arg(self.dir.path().join(CAMERA));
         }
         if self.plan.microphone() {
             if self.samples == 0 {
                 return Err(Problem::Empty);
             }
-            c.args([
-                "-protocol_whitelist",
-                "file",
-                "-f",
-                "s16le",
-                "-ar",
-                "48000",
-                "-ac",
-                "1",
-                "-i",
-            ])
-            .arg(self.dir.path().join("audio.s16le"));
+            c.args(["-protocol_whitelist", "file", "-f", "wav", "-i"])
+                .arg(self.dir.path().join(SOUND));
         }
         if video {
             c.args(["-map", "0:v:0", "-c:v", "copy"]);
@@ -210,11 +269,28 @@ impl Draft {
         c.args(["-threads", "2", "-map_metadata", "-1"]).arg(out);
         pipeline::run(&mut c)
     }
+    /// Whether the finished file fits beside what is staged.
+    fn fits(&self) -> Result<()> {
+        let staged: u64 = [CAMERA, SOUND]
+            .iter()
+            .filter_map(|file| self.dir.path().join(file).metadata().ok())
+            .map(|m| m.len())
+            .sum();
+        match free_bytes(self.dir.path()) {
+            Some(free) if free < staged + staged / 8 => Err(Problem::Storage),
+            _ => Ok(()),
+        }
+    }
     pub fn finish(&mut self, photo: Option<&[u8]>) -> Result<Take> {
-        self.flush()?;
-        let ext = self.plan.prefs.ext(self.plan.mode);
+        let flushed = self.flush();
+        let mode = self.plan.mode;
+        let ext = self.plan.prefs.ext(mode);
         let out = self.dir.path().join(format!("ready.{ext}"));
-        if self.plan.mode == Mode::Photo {
+        let token = token(self.dir.path()).ok_or(Problem::Storage)?;
+        let folder = self.dir.path().parent().ok_or(Problem::Storage)?;
+        let now = jiff::Zoned::now();
+        let path = folder.join(name(mode, &now, token, ext));
+        if mode == Mode::Photo {
             let px = photo
                 .filter(|p| p.len() == self.plan.prefs.resolution.bytes())
                 .ok_or(Problem::Empty)?;
@@ -230,38 +306,143 @@ impl Draft {
             } else {
                 rgb.save(&out).map_err(|_| Problem::Encoder)?
             }
-        } else {
-            self.encode(&out)?;
+        } else if self.is_empty() {
+            return Err(Problem::Empty);
+        } else if let Err(problem) = flushed
+            .and_then(|()| self.fits())
+            .and_then(|()| self.encode(&out))
+        {
+            // The take is kept in the form it was staged in.
+            let _ = fs::remove_file(&out);
+            let mut take =
+                as_staged(self.dir.path(), mode, &now, self.duration()).ok_or(problem)?;
+            take.problem = Some(problem);
+            return Ok(take);
         }
-        let token = self
-            .dir
-            .path()
-            .file_name()
-            .and_then(|s| s.to_str())
-            .and_then(|s| s.strip_prefix(".record-take-"))
-            .ok_or(Problem::Storage)?;
-        let name = format!(
-            "{} {} {token}.{ext}",
-            self.plan.mode.name(),
-            jiff::Zoned::now().strftime("%Y-%m-%d %H-%M-%S")
-        );
-        let path = self.dir.path().parent().ok_or(Problem::Storage)?.join(name);
         let file = publish(&out, &path)?;
-        let voice = if self.plan.mode == Mode::Voice && (cfg!(test) || crate::speech::supported()) {
-            // Remove the staging name before recording identity; a second link is disallowed.
-            fs::remove_file(&out).ok().and_then(|()| {
-                crate::speech::Receipt::issue(&file, self.plan.prefs.audio, self.duration())
-            })
-        } else {
-            None
-        };
         Ok(Take {
-            voice,
+            voice: receipt(&file, &out, mode, self.plan.prefs.audio, self.duration()),
             path,
-            mode: self.plan.mode,
+            mode,
             duration: self.duration(),
+            problem: None,
         })
     }
+}
+fn receipt(
+    file: &File,
+    staged: &Path,
+    mode: Mode,
+    format: Audio,
+    duration: u64,
+) -> Option<crate::speech::Receipt> {
+    if mode != Mode::Voice || !(cfg!(test) || crate::speech::supported()) {
+        return None;
+    }
+    // Remove the staging name before recording identity; a second link is disallowed.
+    fs::remove_file(staged).ok()?;
+    crate::speech::Receipt::issue(file, format, duration)
+}
+/// Publishes the staged picture and sound without another copy.
+fn as_staged(staging: &Path, mode: Mode, at: &jiff::Zoned, duration: u64) -> Option<Take> {
+    let (folder, token) = (staging.parent()?, token(staging)?);
+    let mut first = None;
+    for (staged, ext, least) in [(CAMERA, "mkv", 1), (SOUND, "wav", HEADER + 1)] {
+        let staged = staging.join(staged);
+        if !staged.metadata().is_ok_and(|m| m.len() >= least) {
+            continue;
+        }
+        let path = folder.join(name(mode, at, token, ext));
+        let file = publish(&staged, &path).ok()?;
+        first.get_or_insert(Take {
+            voice: receipt(&file, &staged, mode, Audio::Wav, duration),
+            path,
+            mode,
+            duration,
+            problem: None,
+        });
+    }
+    first
+}
+/// Saves the recordings that were in progress when Record was closed by force or
+/// the session ended, oldest first.
+pub fn save_left_behind() -> Vec<Take> {
+    [Mode::Voice, Mode::Video]
+        .into_iter()
+        .filter_map(|mode| Some((mode, fs::read_dir(directory(mode).ok()?).ok()?)))
+        .flat_map(|(mode, folder)| folder.flatten().map(move |entry| (mode, entry)))
+        .filter(|(_, entry)| {
+            token(&entry.path()).is_some() && entry.file_type().is_ok_and(|t| t.is_dir())
+        })
+        .filter_map(|(mode, entry)| save_staged(&entry.path(), mode))
+        .collect()
+}
+pub fn save_staged(staging: &Path, mode: Mode) -> Option<Take> {
+    let lock = File::open(staging).ok()?;
+    lock.try_lock().ok()?;
+    let (camera, sound) = (staging.join(CAMERA), staging.join(SOUND));
+    let raw = staging.join(RAW_SOUND);
+    let time = |path: &Path| path.metadata().and_then(|m| m.modified()).ok();
+    let at = [&camera, &sound, &raw]
+        .into_iter()
+        .filter_map(|path| time(path))
+        .max()
+        .and_then(|t| jiff::Timestamp::try_from(t).ok())
+        .map_or_else(jiff::Zoned::now, |t| {
+            t.to_zoned(jiff::tz::TimeZone::system())
+        });
+    if raw.metadata().is_ok_and(|m| m.len() > 0) && !sound.exists() {
+        let mut c = pipeline::ffmpeg();
+        c.args(["-n", "-protocol_whitelist", "file", "-f", "s16le"])
+            .args(["-ar", "48000", "-ac", "1", "-i"])
+            .arg(&raw)
+            .args(["-c:a", "copy"])
+            .arg(&sound);
+        if pipeline::run(&mut c).is_err() {
+            let _ = fs::remove_file(&sound);
+            return None;
+        }
+    }
+    let samples = File::options()
+        .write(true)
+        .open(&sound)
+        .and_then(|sound| seal(&sound))
+        .map_or(0, |bytes| bytes / 2);
+    let whole = staging.join("ready.mkv");
+    let _ = fs::remove_file(&whole);
+    if mode == Mode::Video && camera.metadata().is_ok_and(|m| m.len() > 0) {
+        // Also writes the length and index that an interrupted file lacks.
+        let mut c = pipeline::ffmpeg();
+        c.args(["-n", "-protocol_whitelist", "file", "-i"])
+            .arg(&camera);
+        if samples > 0 {
+            c.args(["-protocol_whitelist", "file", "-i"]).arg(&sound);
+            c.args(["-map", "0:v:0", "-map", "1:a:0", "-c:a", "libopus"]);
+        }
+        c.args(["-c:v", "copy"]).arg(&whole);
+        if pipeline::run(&mut c).is_ok() && fs::rename(&whole, &camera).is_ok() {
+            let _ = fs::remove_file(&sound);
+        } else {
+            let _ = fs::remove_file(&whole);
+        }
+    }
+    let duration = if samples > 0 {
+        samples * 1000 / SAMPLE_RATE
+    } else {
+        pipeline::length(&camera).unwrap_or(0)
+    };
+    let take = as_staged(staging, mode, &at, duration);
+    if take.is_some() || samples == 0 {
+        for file in [&camera, &sound, &raw] {
+            let empty = file.metadata().is_ok_and(|m| m.len() <= HEADER);
+            if take.is_some() || empty {
+                let _ = fs::remove_file(file);
+            }
+        }
+        // Stays if anything else is in it.
+        let _ = fs::remove_dir(staging);
+    }
+    take
 }
 pub fn publish(out: &Path, dest: &Path) -> Result<File> {
     if !fs::symlink_metadata(out).is_ok_and(|m| m.is_file() && m.len() > 0) {

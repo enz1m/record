@@ -243,6 +243,8 @@ pub struct Take {
     pub path: PathBuf,
     pub mode: Mode,
     pub duration: u64,
+    /// Why the take was kept as it was recorded instead of in the chosen format.
+    pub problem: Option<Problem>,
 }
 #[derive(Debug, Default, Clone)]
 pub struct Snapshot {
@@ -256,6 +258,8 @@ pub struct Snapshot {
     /// Set once the microphone has delivered only digital silence for a while.
     pub no_sound: bool,
     pub saved: Option<Take>,
+    /// What ended the recording before the person did.
+    pub stopped: Option<Problem>,
     pub problem: Option<Problem>,
     pub recovery: Option<PathBuf>,
 }
@@ -269,6 +273,7 @@ impl Snapshot {
         self.wave.clone_from(&other.wave);
         self.no_sound = other.no_sound;
         self.saved.clone_from(&other.saved);
+        self.stopped = other.stopped;
         self.problem = other.problem;
         self.recovery.clone_from(&other.recovery);
     }

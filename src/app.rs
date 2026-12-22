@@ -75,6 +75,7 @@ pub enum Msg {
     Transcribe,
     CopyTranscript,
     Speech(u64, crate::speech::Reply),
+    LeftBehind(Vec<Take>),
     CameraIdle(u64),
 }
 pub(crate) fn focus(id: &'static str) -> Task<Msg> {
@@ -173,7 +174,17 @@ impl Record {
                 #[cfg(test)]
                 substitute: None,
             },
-            task.map(|e| Msg::Theme(Box::new(e))),
+            Task::batch([
+                task.map(|e| Msg::Theme(Box::new(e))),
+                if cfg!(test) {
+                    Task::none()
+                } else {
+                    Task::perform(
+                        async { tokio::task::spawn_blocking(take::save_left_behind).await },
+                        |takes| Msg::LeftBehind(takes.unwrap_or_default()),
+                    )
+                },
+            ]),
         )
     }
     pub fn theme(&self) -> iced::Theme {
@@ -337,6 +348,11 @@ impl Record {
                 self.options = false;
                 self.mic = false;
                 if let Some(t) = &self.snapshot.saved {
+                    self.notice = self.snapshot.stopped.or(t.problem).map(|p| match p {
+                        Problem::Storage => crate::i18n::tr("record-stopped-disk"),
+                        Problem::Encoder => p.title(),
+                        _ => crate::i18n::tr("record-stopped"),
+                    });
                     self.recent.insert(0, t.clone());
                     self.recent.truncate(8);
                     if self.quitting {
@@ -741,6 +757,19 @@ impl Record {
             }
             Msg::Recovery if phase == Phase::Error => {
                 return self.open(self.snapshot.recovery.clone());
+            }
+            Msg::LeftBehind(takes) => {
+                for take in takes {
+                    if self.session.is_none() && main {
+                        self.mode = take.mode;
+                        self.snapshot.phase = Phase::Saved;
+                        self.snapshot.ms = take.duration;
+                        self.snapshot.saved = Some(take.clone());
+                        self.notice = Some(crate::i18n::tr("record-stopped"));
+                    }
+                    self.recent.insert(0, take);
+                }
+                self.recent.truncate(8);
             }
             Msg::OpenFailed => self.notice = Some(crate::i18n::tr("record-open-failed")),
             _ => {}

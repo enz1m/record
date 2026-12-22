@@ -4,7 +4,7 @@ use crate::{
     focus,
     model::*,
     pipeline::{self, Input, Reader, Result},
-    take::Draft,
+    take::{self, Draft},
 };
 use iced::widget::image::Handle;
 use std::{
@@ -30,11 +30,13 @@ pub enum Control {
     Blur(bool),
 }
 const COMMAND_CAPACITY: usize = 8;
+const DISK_CHECK: Duration = Duration::from_secs(2);
 /// Two seconds of samples. A working microphone picks up some noise long before.
 const NO_SOUND_AFTER: u64 = 2 * SAMPLE_RATE;
 pub struct Session {
     control: SyncSender<Control>,
     abort: Arc<AtomicBool>,
+    discard: Arc<AtomicBool>,
     visible: Arc<AtomicBool>,
     events: Events,
     live: Arc<Mutex<Snapshot>>,
@@ -45,6 +47,7 @@ impl Session {
         let events = Events::new();
         let visible = Arc::new(AtomicBool::new(true));
         let abort = Arc::<AtomicBool>::default();
+        let discard = Arc::<AtomicBool>::default();
         let live = Arc::new(Mutex::new(Snapshot {
             phase: Phase::Opening,
             ..Snapshot::default()
@@ -55,6 +58,8 @@ impl Session {
             source,
             dir,
             abort: abort.clone(),
+            discard: discard.clone(),
+            checked: Instant::now(),
             events: events.clone(),
             visible: visible.clone(),
             filter: None,
@@ -78,6 +83,17 @@ impl Session {
                         .unwrap_or(Err(Problem::Disconnected));
                 worker.cam.take();
                 worker.mic.take();
+                // An input that fails ends the recording; what it holds is kept.
+                let result = match result {
+                    Err(err)
+                        if worker.snapshot.phase != Phase::Saving
+                            && worker.draft.as_ref().is_some_and(|d| !d.is_empty()) =>
+                    {
+                        worker.snapshot.stopped = Some(err);
+                        worker.finish()
+                    }
+                    result => result,
+                };
                 if let Err(err) = result {
                     worker.snapshot.recovery = worker.draft.take().and_then(Draft::recover);
                     worker.snapshot.problem = Some(err);
@@ -91,6 +107,7 @@ impl Session {
         Ok(Self {
             control,
             abort,
+            discard,
             events,
             visible,
             live,
@@ -133,14 +150,19 @@ impl Session {
         self.read(&mut value);
         value
     }
+    /// Ends the session and removes what it recorded.
     pub fn cancel(&self) {
+        self.discard.store(true, Ordering::Release);
+        self.end()
+    }
+    fn end(&self) {
         self.abort.store(true, Ordering::Release);
         self.wake()
     }
 }
 impl Drop for Session {
     fn drop(&mut self) {
-        self.cancel();
+        self.end();
         if let Some(t) = self.thread.take() {
             let _ = t.join();
         }
@@ -169,6 +191,8 @@ struct Worker {
     dir: PathBuf,
     rx: Receiver<Control>,
     abort: Arc<AtomicBool>,
+    discard: Arc<AtomicBool>,
+    checked: Instant,
     visible: Arc<AtomicBool>,
     events: Events,
     live: Arc<Mutex<Snapshot>>,
@@ -192,6 +216,9 @@ impl Worker {
     }
     fn begin(&mut self) -> Result<()> {
         let draft = Draft::new(&self.dir, self.plan.clone())?;
+        if take::disk_low(&self.dir) {
+            return Err(Problem::Storage);
+        }
         if self.plan.microphone() {
             self.mic = Some(Reader::start(&self.source, &self.plan, true)?);
             self.heard = false;
@@ -238,7 +265,18 @@ impl Worker {
         loop {
             if self.abort.load(Ordering::Acquire) {
                 self.snapshot = Snapshot::default();
+                // Closed without an answer, such as when the session ends: saved at the next start.
+                if !self.discard.load(Ordering::Acquire) {
+                    self.draft.take().and_then(Draft::recover);
+                }
                 return Ok(());
+            }
+            if self.snapshot.phase.active() && self.checked.elapsed() >= DISK_CHECK {
+                self.checked = Instant::now();
+                if take::disk_low(&self.dir) {
+                    self.snapshot.stopped = Some(Problem::Storage);
+                    return self.finish();
+                }
             }
             let prior_phase = self.snapshot.phase;
             // Apply queued transport requests before consuming the next input packet.

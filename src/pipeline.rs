@@ -259,6 +259,22 @@ impl Guard {
         }
     }
 }
+/// The length of a media file in milliseconds.
+pub fn length(path: &Path) -> Option<u64> {
+    let out = Command::new("/usr/bin/ffmpeg")
+        .env_remove("FFREPORT")
+        .args(["-nostdin", "-hide_banner", "-protocol_whitelist", "file"])
+        .arg("-i")
+        .arg(path)
+        .output()
+        .ok()?;
+    let text = String::from_utf8_lossy(&out.stderr);
+    let (_, rest) = text.split_once("Duration: ")?;
+    let mut parts = rest.split_once(',')?.0.split(':');
+    let mut part = || parts.next()?.parse::<f64>().ok();
+    let seconds = (part()? * 60. + part()?) * 60. + part()?;
+    Some((seconds * 1000.) as u64)
+}
 pub fn run(c: &mut Command) -> Result<()> {
     Guard(c.spawn().map_err(|_| Problem::Backend)?).finish()
 }
@@ -518,6 +534,8 @@ impl VideoSink {
             "matroska",
             "-cluster_time_limit",
             "1000",
+            "-flush_packets",
+            "1",
         ])
         .arg(path)
         .stdin(Stdio::piped());

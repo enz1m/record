@@ -1,5 +1,9 @@
 # Record changes
 
+## Unreleased
+
+- A recording is kept when the microphone or camera goes away, the disk is nearly full, the session ends or Record is closed by force. Record says what happened, at once or when you next open it, and also finds recordings that earlier versions left behind.
+
 ## 0.5.6
 
 - Choose About Record from the menu to see the app version, licence, website and source code.
