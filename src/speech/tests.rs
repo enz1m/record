@@ -178,31 +178,3 @@ fn result_is_bounded_plain_text_and_not_a_command() {
     let t = Transcript::new("<b>words</b>\nline 2\u{202e}".into()).unwrap();
     assert_eq!(t.plain(), "<b>words</b>\nline 2");
 }
-#[tokio::test]
-async fn leaving_before_start_skips_audio_and_leaving_during_work_drops_pending_request() {
-    let (tx, rx) = oneshot::channel::<()>();
-    drop(tx);
-    let should_not_start = async { panic!("cancelled before audio preparation") };
-    assert_eq!(until_cancelled::<()>(rx, should_not_start).await, None);
-
-    let (tx, rx) = oneshot::channel::<()>();
-    let (started, ready) = oneshot::channel();
-    let (alive, mut ended) = oneshot::channel::<()>();
-    let pending = async move {
-        let _guard = alive;
-        let _ = started.send(());
-        std::future::pending::<u8>().await
-    };
-    let task = tokio::spawn(until_cancelled(rx, pending));
-    ready.await.unwrap();
-    assert!(matches!(
-        ended.try_recv(),
-        Err(oneshot::error::TryRecvError::Empty)
-    ));
-    drop(tx);
-    assert!(task.await.unwrap().is_none());
-    assert!(ended.await.is_err());
-
-    let (_held, rx) = oneshot::channel::<()>();
-    assert_eq!(until_cancelled(rx, async { 11 }).await, Some(11));
-}

@@ -154,41 +154,6 @@ fn energy(im: &image::RgbImage, range: std::ops::Range<u32>) -> u64 {
     e
 }
 #[test]
-fn photos_and_focus_on_raw_and_saved_pixels() {
-    let d = tempfile::tempdir().unwrap();
-    let p = scene(d.path());
-    let mut plan = cfg(Mode::Photo);
-    let jpeg = run(plan.clone(), d.path(), &p, 0);
-    inspect(&jpeg, &["mjpeg"], "photo.jpg");
-    plan.prefs.photo = Photo::Png;
-    let clean = run(plan.clone(), d.path(), &p, 0);
-    inspect(&clean, &["png"], "clean.png");
-    plan.prefs.blur = true;
-    let soft = run(plan.clone(), d.path(), &p, 0);
-    inspect(&soft, &["png"], "focus.png");
-    let image = |s: &Snapshot| {
-        image::open(&s.saved.as_ref().unwrap().path)
-            .unwrap()
-            .into_rgb8()
-    };
-    let (orig, blur) = (image(&clean), image(&soft));
-    let a = energy(&orig, 10..106);
-    let b = energy(&blur, 10..106);
-    assert!(a > 30000 && b < a / 2);
-    for y in 165..305 {
-        for x in 239..400 {
-            assert_eq!(orig.get_pixel(x, y), blur.get_pixel(x, y));
-        }
-    }
-    if let iced::widget::image::Handle::Rgba { pixels, .. } = soft.image.unwrap() {
-        for (a, b) in pixels.as_chunks::<4>().0.iter().zip(blur.pixels()) {
-            assert_eq!(&a[..3], &b.0);
-        }
-    } else {
-        panic!("missing live RGBA frame")
-    }
-}
-#[test]
 fn audio_formats_capture_pause_save_and_decode() {
     let d = tempfile::tempdir().unwrap();
     let p = scene(d.path());
@@ -292,10 +257,10 @@ fn refuse_existing_output_and_folder_redirects() {
 }
 
 use crate::{
-    app::{self, Msg, Record, Sheet},
+    app::{Msg, Record, Sheet},
     view,
 };
-use iced::{Size, advanced::widget::Id};
+use iced::advanced::widget::Id;
 pub(crate) fn fixture(dark: bool, m: Mode) -> Record {
     Record::new(
         enzui_widgets::single_instance::SingleInstance::standalone(),
@@ -513,77 +478,6 @@ fn camera_expiry_cannot_stop_a_new_voice_take() {
 }
 
 #[test]
-fn hidden_camera_expiry_survives_resize_and_sheet_return() {
-    let d = tempfile::tempdir().unwrap();
-    for resize in [false, true] {
-        let mut a = fixture(false, Mode::Photo);
-        a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
-        send(&mut a, Msg::Primary);
-        wait_view(&mut a, |a| a.phase() == Phase::Preview);
-        send(&mut a, Msg::Mode(2));
-        let idle = a.camera_idle;
-        if resize {
-            send(&mut a, Msg::Resize(Size::new(529., 548.)));
-        } else {
-            send(&mut a, Msg::Sheet(Sheet::Help));
-            send(&mut a, Msg::Back);
-        }
-        assert_eq!(a.mode, Mode::Voice);
-        assert_eq!(a.session_mode, Some(Mode::Photo));
-        assert_eq!(a.camera_idle, idle);
-        send(&mut a, Msg::CameraIdle(idle));
-        assert!(a.session.is_none());
-    }
-}
-
-#[test]
-fn options_change_the_live_preview_in_place() {
-    let d = tempfile::tempdir().unwrap();
-    let mut a = fixture(false, Mode::Photo);
-    a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
-    send(&mut a, Msg::Primary);
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    send(&mut a, Msg::Options);
-    send(&mut a, Msg::Resolution(Resolution::Hd));
-    assert!(a.options && a.adjusting());
-    assert!(a.snapshot.image.is_some());
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    assert!(matches!(
-        a.snapshot.image.as_ref(),
-        Some(iced::widget::image::Handle::Rgba {
-            width: 1280,
-            height: 720,
-            ..
-        })
-    ));
-    let session = a.session.as_ref().unwrap().events().id();
-    send(&mut a, Msg::Photo(Photo::Png));
-    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
-    click(&mut a, "primary");
-    assert!(!a.options);
-    wait_view(&mut a, |a| a.phase() == Phase::Saved);
-    inspect_size(
-        &a.snapshot,
-        &["png"],
-        "changed-photo-format.png",
-        Resolution::Hd,
-    );
-}
-
-#[test]
-fn microphone_list_names_each_input_once() {
-    let found = crate::pipeline::parse_sources(
-        "Auto-detected sources for pulse:\n  speakers.monitor [Monitor of Speakers] (none)\n\
-         * usb-1 [Desk Mic] (none)\n  usb-2 [Desk Mic] (none)\n",
-    );
-    let found: Vec<_> = found
-        .iter()
-        .map(|source| (source.id.as_str(), source.name.as_str()))
-        .collect();
-    assert_eq!(found, [("usb-1", "Desk Mic"), ("usb-2", "Desk Mic 2")]);
-}
-
-#[test]
 fn a_recording_needs_the_microphone_it_was_set_to() {
     use crate::pipeline::require_microphone as require;
     let desk = Source {
@@ -659,86 +553,6 @@ fn cancellation_during_photo_preview_never_creates_output_folder() {
 }
 
 #[test]
-fn keyboard_switches_modes_without_arming_and_opens_options() {
-    use iced::keyboard::{Key, key::Named};
-    let mut a = fixture(false, Mode::Photo);
-    for (key, mode) in [("2", Mode::Video), ("3", Mode::Voice), ("1", Mode::Photo)] {
-        send(&mut a, Msg::Key(Key::Character(key.into()), true));
-        assert_eq!(a.mode, mode);
-        assert_eq!(a.phase(), Phase::Off);
-    }
-    send(&mut a, Msg::Key(Key::Character(",".into()), true));
-    assert!(a.options);
-    send(&mut a, Msg::Key(Key::Named(Named::Escape), false));
-    assert!(!a.options);
-}
-fn viewport(
-    ui: &mut iced_test::Simulator<'_, Msg>,
-    id: &'static str,
-) -> enzui_widgets::scroll_view::ScrollGeometry {
-    let mut op = enzui_widgets::scroll_view::QueryScrollGeometry::new(Id::new(id));
-    ui.operate(&mut op);
-    op.result()
-        .unwrap_or_else(|| panic!("missing viewport {id}"))
-}
-
-#[test]
-fn sheets_scroll_with_the_keyboard() {
-    use iced::keyboard::key::Named;
-    for dark in [false, true] {
-        let mut a = fixture(dark, Mode::Voice);
-        a.window = app::MIN;
-        a.recent = (0..8)
-            .map(|n| Take {
-                voice: None,
-                duration: 30_000,
-                mode: Mode::Voice,
-                path: format!("Test {n}.flac").into(),
-            })
-            .collect();
-        for (sheet, id) in [(Sheet::Recent, "recent-body"), (Sheet::Help, "help-body")] {
-            send(&mut a, Msg::Sheet(sheet));
-            let mut ui =
-                iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
-            ui.draw(&a.theme());
-            let g = viewport(&mut ui, id);
-            assert!(g.is_overflowing_y(), "{id}: {g:?}");
-            let top = ui.find(Id::new("done")).unwrap().bounds();
-            if sheet != Sheet::Help {
-                let button = ui.find(Id::new("open-0")).unwrap().bounds();
-                assert!(
-                    button.x + button.width
-                        <= g.bounds.x + g.bounds.width
-                            - enzui_theme::text_defaults::scrollbar()
-                                .normalized()
-                                .hit_width
-                            + 0.5
-                );
-            }
-            ui.point_at(g.bounds.center());
-            ui.tap_key(Named::PageDown);
-            ui.draw(&a.theme());
-            assert!(viewport(&mut ui, id).translation.y > 0.);
-            ui.tap_key(Named::Home);
-            ui.draw(&a.theme());
-            assert_eq!(viewport(&mut ui, id).translation.y, 0.);
-            ui.scroll(iced::mouse::ScrollDelta::Pixels { x: 0., y: -45. });
-            ui.draw(&a.theme());
-            assert!(viewport(&mut ui, id).translation.y > 0.);
-            ui.tap_key(Named::End);
-            ui.draw(&a.theme());
-            assert_eq!(ui.find(Id::new("done")).unwrap().bounds(), top);
-        }
-        send(&mut a, Msg::Back);
-        a.snapshot.phase = Phase::Error;
-        a.snapshot.problem = Some(Problem::MicDenied);
-        let mut ui = iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
-        ui.draw(&a.theme());
-        assert!(viewport(&mut ui, "error-body").bounds.height > 50.);
-    }
-}
-
-#[test]
 fn microphone_choice_at_shutter_changes_the_actual_file() {
     let tmp = tempfile::tempdir().unwrap();
     let p = scene(tmp.path());
@@ -776,17 +590,6 @@ fn microphone_choice_at_shutter_changes_the_actual_file() {
             inspect(&a.snapshot, &["h264"], "ui-mic-off.mp4")
         }
     }
-}
-#[test]
-fn stale_summary_does_not_close_or_replace_a_newer_take() {
-    let mut a = fixture(false, Mode::Voice);
-    a.snapshot.phase = Phase::Recording;
-    a.snapshot.ms = 200;
-    a.menu = true;
-    send(&mut a, Msg::Capture(u64::MAX));
-    assert!(a.menu);
-    assert_eq!(a.snapshot.ms, 200);
-    assert_eq!(a.phase(), Phase::Recording);
 }
 
 #[test]

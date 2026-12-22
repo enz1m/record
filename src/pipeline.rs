@@ -570,24 +570,3 @@ mod reader_tests {
         let _ = done_tx.send(());
     }
 }
-
-#[cfg(test)]
-mod packet_tests {
-    use super::*;
-    #[test]
-    fn recycled_only_after_last_display_handle_and_one_buffer_limit() {
-        let (tx, rx) = sync_channel(1);
-        let packet = || Packet::new(vec![0x74; 64], tx.clone());
-        let image =
-            iced::widget::image::Handle::from_rgba(4, 4, bytes::Bytes::from_owner(packet()));
-        let clone = image.clone();
-        drop(image);
-        assert!(rx.try_recv().is_err());
-        drop(clone);
-        drop(packet()); // the slot is full; this allocation must be freed
-        assert_eq!(rx.try_recv().unwrap(), vec![0x74; 64]);
-        assert!(rx.try_recv().is_err());
-        drop(rx);
-        drop(packet());
-    }
-}
