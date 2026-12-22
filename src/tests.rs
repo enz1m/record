@@ -48,11 +48,17 @@ fn wait(s: &Session, test: impl Fn(&Snapshot) -> bool) -> Snapshot {
     }
 }
 fn run(plan: Plan, dir: &Path, fixture: &Path, ms: u64) -> Snapshot {
-    let session = Session::start(plan, Input::Scene(fixture.into()), dir.join("private")).unwrap();
+    let session = Session::start(
+        plan.clone(),
+        Input::Scene(fixture.into()),
+        dir.join("private"),
+    )
+    .unwrap();
     if plan.mode.camera() {
         wait(&session, |s| s.phase == Phase::Preview);
         assert!(session.send(Control::Shutter {
-            microphone: plan.video_mic
+            microphone: plan.video_mic,
+            prefs: Box::new(plan.prefs.clone()),
         }))
     }
     if plan.mode != Mode::Photo {
@@ -152,13 +158,13 @@ fn photos_and_focus_on_raw_and_saved_pixels() {
     let d = tempfile::tempdir().unwrap();
     let p = scene(d.path());
     let mut plan = cfg(Mode::Photo);
-    let jpeg = run(plan, d.path(), &p, 0);
+    let jpeg = run(plan.clone(), d.path(), &p, 0);
     inspect(&jpeg, &["mjpeg"], "photo.jpg");
     plan.prefs.photo = Photo::Png;
-    let clean = run(plan, d.path(), &p, 0);
+    let clean = run(plan.clone(), d.path(), &p, 0);
     inspect(&clean, &["png"], "clean.png");
     plan.prefs.blur = true;
-    let soft = run(plan, d.path(), &p, 0);
+    let soft = run(plan.clone(), d.path(), &p, 0);
     inspect(&soft, &["png"], "focus.png");
     let image = |s: &Snapshot| {
         image::open(&s.saved.as_ref().unwrap().path)
@@ -248,7 +254,10 @@ fn abort_removes_all_temporary_media() {
         let s = Session::start(cfg(m), Input::Scene(p.clone()), store.clone()).unwrap();
         if m.camera() {
             wait(&s, |v| v.phase == Phase::Preview);
-            s.send(Control::Shutter { microphone: false });
+            s.send(Control::Shutter {
+                microphone: false,
+                prefs: Box::default(),
+            });
         }
         wait(&s, |v| v.phase == Phase::Recording && v.ms >= 100);
         s.cancel();
@@ -404,10 +413,16 @@ fn prefs_roundtrip_without_device_activation() {
     let d = tempfile::tempdir().unwrap();
     let p = d.path().join("settings.json");
     let mut a = fixture(false, Mode::Video);
-    send(&mut a, Msg::Sheet(Sheet::Settings));
-    for id in ["png", "flac", "webm", "blur"] {
-        click(&mut a, id)
+    send(&mut a, Msg::Options);
+    click(&mut a, "blur");
+    for msg in [
+        Msg::Photo(Photo::Png),
+        Msg::Audio(Audio::Flac),
+        Msg::Video(Video::Webm),
+    ] {
+        send(&mut a, msg);
     }
+    assert!(a.options);
     assert_eq!(a.prefs.photo, Photo::Png);
     assert_eq!(a.prefs.audio, Audio::Flac);
     assert_eq!(a.prefs.video, Video::Webm);
@@ -415,7 +430,7 @@ fn prefs_roundtrip_without_device_activation() {
     assert!(!a.mic);
     assert_eq!(a.phase(), Phase::Off);
     a.prefs.save(&p).unwrap();
-    assert_eq!(Prefs::read(&p), Some(a.prefs));
+    assert_eq!(Prefs::read(&p), Some(a.prefs.clone()));
     for bytes in [
         br#"{"camera":9}"#.as_slice(),
         br#"{"input":"https://example.invalid/video"}"#.as_slice(),
@@ -533,12 +548,10 @@ fn action_bounds_narrow_and_wide_both_themes() {
                         "record-mode-voice",
                     ],
                 );
-                send(&mut a, Msg::Sheet(Sheet::Settings));
-                visible(&a, &["done", "png"]);
-                send(&mut a, Msg::Back);
+                visible(&a, &["options"]);
                 a.snapshot.phase = Phase::Error;
                 a.snapshot.problem = Some(Problem::MicDenied);
-                visible(&a, &["primary", "settings"]);
+                visible(&a, &["primary", "options"]);
                 a.snapshot.problem = None;
                 if mode.camera() {
                     a.snapshot.image =
@@ -549,7 +562,7 @@ fn action_bounds_narrow_and_wide_both_themes() {
                         &[
                             "primary",
                             "cancel",
-                            "blur",
+                            "options",
                             "record-mode-voice",
                             "record-overflow",
                         ],
@@ -698,7 +711,7 @@ fn hidden_camera_expiry_survives_resize_and_sheet_return() {
         if resize {
             send(&mut a, Msg::Resize(Size::new(529., 548.)));
         } else {
-            send(&mut a, Msg::Sheet(Sheet::Settings));
+            send(&mut a, Msg::Sheet(Sheet::Help));
             send(&mut a, Msg::Back);
         }
         assert_eq!(a.mode, Mode::Voice);
@@ -710,19 +723,16 @@ fn hidden_camera_expiry_survives_resize_and_sheet_return() {
 }
 
 #[test]
-fn changed_capture_settings_restart_the_retained_preview() {
+fn options_change_the_live_preview_in_place() {
     let d = tempfile::tempdir().unwrap();
     let mut a = fixture(false, Mode::Photo);
     a.substitute = Some((Input::Scene(scene(d.path())), d.path().join("media")));
     send(&mut a, Msg::Primary);
     wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    send(&mut a, Msg::Sheet(Sheet::Settings));
-    assert!(a.session.is_some());
+    send(&mut a, Msg::Options);
     send(&mut a, Msg::Resolution(Resolution::Hd));
-    assert!(a.session.is_none());
-    assert_eq!(a.camera_idle, 0);
-    send(&mut a, Msg::Back);
-    send(&mut a, Msg::Primary);
+    assert!(a.options && a.adjusting());
+    assert!(a.snapshot.image.is_some());
     wait_view(&mut a, |a| a.phase() == Phase::Preview);
     assert!(matches!(
         a.snapshot.image.as_ref(),
@@ -732,13 +742,11 @@ fn changed_capture_settings_restart_the_retained_preview() {
             ..
         })
     ));
-    send(&mut a, Msg::Sheet(Sheet::Settings));
+    let session = a.session.as_ref().unwrap().events().id();
     send(&mut a, Msg::Photo(Photo::Png));
-    assert!(a.session.is_none());
-    send(&mut a, Msg::Back);
+    assert_eq!(a.session.as_ref().unwrap().events().id(), session);
     click(&mut a, "primary");
-    wait_view(&mut a, |a| a.phase() == Phase::Preview);
-    click(&mut a, "primary");
+    assert!(!a.options);
     wait_view(&mut a, |a| a.phase() == Phase::Saved);
     inspect_size(
         &a.snapshot,
@@ -746,16 +754,19 @@ fn changed_capture_settings_restart_the_retained_preview() {
         "changed-photo-format.png",
         Resolution::Hd,
     );
-    send(&mut a, Msg::Primary);
-    send(&mut a, Msg::Sheet(Sheet::Settings));
-    send(&mut a, Msg::Video(Video::Webm));
-    assert!(a.session.is_none());
-    send(&mut a, Msg::Device(Device::Alsa));
-    assert!(a.session.is_none());
-    send(&mut a, Msg::Audio(Audio::Flac));
-    assert!(a.session.is_none());
-    send(&mut a, Msg::Camera(1));
-    assert!(a.session.is_none());
+}
+
+#[test]
+fn microphone_list_names_each_input_once() {
+    let found = crate::pipeline::parse_sources(
+        "Auto-detected sources for pulse:\n  speakers.monitor [Monitor of Speakers] (none)\n\
+         * usb-1 [Desk Mic] (none)\n  usb-2 [Desk Mic] (none)\n",
+    );
+    let found: Vec<_> = found
+        .iter()
+        .map(|source| (source.id.as_str(), source.name.as_str()))
+        .collect();
+    assert_eq!(found, [("usb-1", "Desk Mic"), ("usb-2", "Desk Mic 2")]);
 }
 
 #[test]
@@ -834,7 +845,10 @@ fn video_device_loss_leaves_playable_private_fragment() {
     let p = scene(d.path());
     let s = Session::start(cfg(Mode::Video), Input::Lost(p), d.path().join("private")).unwrap();
     wait(&s, |v| v.phase == Phase::Preview);
-    s.send(Control::Shutter { microphone: false });
+    s.send(Control::Shutter {
+        microphone: false,
+        prefs: Box::default(),
+    });
     let end = wait(&s, |v| v.phase == Phase::Error);
     assert_eq!(end.problem, Some(Problem::Disconnected));
     assert!(end.saved.is_none());
@@ -969,7 +983,7 @@ fn titlebar_tabs_are_centered_on_the_window() {
 }
 
 #[test]
-fn keyboard_switches_modes_without_arming_and_settings_restore_visibility() {
+fn keyboard_switches_modes_without_arming_and_opens_options() {
     use iced::keyboard::{Key, key::Named};
     let mut a = fixture(false, Mode::Photo);
     for (key, mode) in [("2", Mode::Video), ("3", Mode::Voice), ("1", Mode::Photo)] {
@@ -978,9 +992,9 @@ fn keyboard_switches_modes_without_arming_and_settings_restore_visibility() {
         assert_eq!(a.phase(), Phase::Off);
     }
     send(&mut a, Msg::Key(Key::Character(",".into()), true));
-    assert_eq!(a.sheet, Sheet::Settings);
+    assert!(a.options);
     send(&mut a, Msg::Key(Key::Named(Named::Escape), false));
-    assert_eq!(a.sheet, Sheet::Main);
+    assert!(!a.options);
 }
 fn viewport(
     ui: &mut iced_test::Simulator<'_, Msg>,
@@ -993,7 +1007,7 @@ fn viewport(
 }
 
 #[test]
-fn overlay_scroll_regions_and_settings_keyboard() {
+fn sheets_scroll_with_the_keyboard() {
     use iced::keyboard::key::Named;
     for dark in [false, true] {
         let mut a = fixture(dark, Mode::Voice);
@@ -1006,11 +1020,7 @@ fn overlay_scroll_regions_and_settings_keyboard() {
                 path: format!("Test {n}.flac").into(),
             })
             .collect();
-        for (sheet, id) in [
-            (Sheet::Settings, "settings-body"),
-            (Sheet::Recent, "recent-body"),
-            (Sheet::Help, "help-body"),
-        ] {
+        for (sheet, id) in [(Sheet::Recent, "recent-body"), (Sheet::Help, "help-body")] {
             send(&mut a, Msg::Sheet(sheet));
             let mut ui =
                 iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
@@ -1019,14 +1029,7 @@ fn overlay_scroll_regions_and_settings_keyboard() {
             assert!(g.is_overflowing_y(), "{id}: {g:?}");
             let top = ui.find(Id::new("done")).unwrap().bounds();
             if sheet != Sheet::Help {
-                let button = ui
-                    .find(Id::new(if sheet == Sheet::Settings {
-                        "png"
-                    } else {
-                        "open-0"
-                    }))
-                    .unwrap()
-                    .bounds();
+                let button = ui.find(Id::new("open-0")).unwrap().bounds();
                 assert!(
                     button.x + button.width
                         <= g.bounds.x + g.bounds.width
@@ -1049,20 +1052,6 @@ fn overlay_scroll_regions_and_settings_keyboard() {
             ui.tap_key(Named::End);
             ui.draw(&a.theme());
             assert_eq!(ui.find(Id::new("done")).unwrap().bounds(), top);
-            if sheet == Sheet::Settings {
-                let item = ui.find(Id::new("motion")).unwrap();
-                assert!(item.visible_bounds().unwrap().height > 26.);
-                let mut op = enzui_core::focus::focus_and_reveal_id::<()>(Id::new("motion"));
-                loop {
-                    ui.operate(&mut *op);
-                    match op.finish() {
-                        iced::advanced::widget::operation::Outcome::Chain(next) => op = next,
-                        _ => break,
-                    }
-                }
-                ui.tap_key(Named::Space);
-                assert!(ui.into_messages().any(|m| matches!(m, Msg::Reduce)));
-            }
         }
         send(&mut a, Msg::Back);
         a.snapshot.phase = Phase::Error;
@@ -1078,10 +1067,11 @@ fn record_native_overlay_hidden_hovered_always_and_scrolled() {
     use enzui_core::desktop_settings::{DesktopSettings, with_settings};
     for dark in [false, true] {
         let mut a = fixture(dark, Mode::Voice);
-        send(&mut a, Msg::Sheet(Sheet::Settings));
+        a.window = app::MIN;
+        send(&mut a, Msg::Sheet(Sheet::Help));
         let mut ui = iced_test::Simulator::with_size(Default::default(), a.window, view::root(&a));
         ui.draw(&a.theme());
-        let g = viewport(&mut ui, "settings-body");
+        let g = viewport(&mut ui, "help-body");
         assert!(g.is_overflowing_y());
         let d = tempfile::tempdir().unwrap();
         let reference = d.path().join("rest");
@@ -1109,7 +1099,7 @@ fn record_native_overlay_hidden_hovered_always_and_scrolled() {
         ui.point_at(g.bounds.center());
         ui.tap_key(iced::keyboard::key::Named::End);
         ui.draw(&a.theme());
-        assert!(viewport(&mut ui, "settings-body").translation.y > 0.);
+        assert!(viewport(&mut ui, "help-body").translation.y > 0.);
     }
 }
 
@@ -1329,12 +1319,9 @@ fn blur_transition_protects_still_before_next_frame() {
 #[test]
 fn runtime_replaces_unsupported_capture_settings() {
     let prefs = Prefs {
-        device: Device::Alsa,
         video: Video::Mp4,
         ..Prefs::default()
     };
-    assert_eq!(prefs.for_runtime(false), prefs);
-    let supported = prefs.for_runtime(true);
-    assert_eq!(supported.video, Video::Webm);
-    assert_eq!(supported.device, Device::Pulse);
+    assert_eq!(prefs.clone().for_runtime(false), prefs);
+    assert_eq!(prefs.for_runtime(true).video, Video::Webm);
 }

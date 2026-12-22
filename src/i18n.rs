@@ -56,7 +56,7 @@ mod tests {
     #[test]
     fn every_catalog_covers_english_and_resolves_parameters() {
         let english = message_ids(LOCALES[0].1);
-        assert_eq!(english.len(), 143);
+        assert_eq!(english.len(), 139);
         for (locale, source) in LOCALES {
             let localizer = Localizer::new(
                 {

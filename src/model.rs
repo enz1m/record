@@ -83,21 +83,24 @@ pub enum Audio {
     Flac,
     Opus,
 }
-#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
-pub enum Device {
-    #[default]
-    Pulse,
-    Alsa,
+/// A camera or microphone, by the id the media server knows it by.
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Source {
+    pub id: String,
+    pub name: String,
 }
-#[derive(Clone, Copy, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
+#[derive(Clone, Default, Serialize, Deserialize, Debug, PartialEq, Eq)]
 #[serde(default, deny_unknown_fields)]
 pub struct Prefs {
     pub photo: Photo,
     pub resolution: Resolution,
     pub video: Video,
     pub audio: Audio,
-    pub camera: u8,
-    pub device: Device,
+    /// `None` uses the first camera.
+    pub camera: Option<Source>,
+    /// `None` follows the system default.
+    pub microphone: Option<Source>,
     pub blur: bool,
 }
 pub fn sandboxed() -> bool {
@@ -106,10 +109,9 @@ pub fn sandboxed() -> bool {
 }
 impl Prefs {
     pub fn for_runtime(mut self, flatpak: bool) -> Self {
-        // The Freedesktop runtime ships VP8 and PulseAudio without libx264 or ALSA.
+        // The Freedesktop runtime ships VP8 without libx264.
         if flatpak {
             self.video = Video::Webm;
-            self.device = Device::Pulse;
         }
         self
     }
@@ -123,15 +125,12 @@ impl Prefs {
             .read_to_end(&mut bytes)
             .ok()?;
         let prefs: Self = serde_json::from_slice(&bytes).ok()?;
-        (bytes.len() <= 4096 && prefs.camera < 4).then_some(prefs)
+        (bytes.len() <= 4096).then_some(prefs)
     }
     pub fn save(&self, path: &std::path::Path) -> std::io::Result<()> {
-        if self.camera >= 4 {
-            return Err(std::io::Error::other("invalid camera"));
-        }
-        enzui_core::atomic_state::save_atomic_raw(path, &serde_json::to_vec(&self)?)
+        enzui_core::atomic_state::save_atomic_raw(path, &serde_json::to_vec(self)?)
     }
-    pub fn ext(self, m: Mode) -> &'static str {
+    pub fn ext(&self, m: Mode) -> &'static str {
         match m {
             Mode::Photo => match self.photo {
                 Photo::Jpeg => "jpg",
@@ -149,14 +148,14 @@ impl Prefs {
         }
     }
 }
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Debug)]
 pub struct Plan {
     pub mode: Mode,
     pub prefs: Prefs,
     pub video_mic: bool,
 }
 impl Plan {
-    pub fn microphone(self) -> bool {
+    pub fn microphone(&self) -> bool {
         self.mode == Mode::Voice || self.mode == Mode::Video && self.video_mic
     }
 }
@@ -242,6 +241,8 @@ pub struct Snapshot {
     pub phase: Phase,
     pub ms: u64,
     pub image: Option<Handle>,
+    /// The cameras the desktop let Record see; empty until it has.
+    pub cameras: Vec<Source>,
     pub blurred: bool,
     pub wave: VecDeque<f32>,
     pub saved: Option<Take>,
@@ -253,6 +254,7 @@ impl Snapshot {
         self.phase = other.phase;
         self.ms = other.ms;
         self.image.clone_from(&other.image);
+        self.cameras.clone_from(&other.cameras);
         self.blurred = other.blurred;
         self.wave.clone_from(&other.wave);
         self.saved.clone_from(&other.saved);

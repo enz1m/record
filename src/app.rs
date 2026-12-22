@@ -22,7 +22,6 @@ pub fn size(_: Mode) -> Size {
 pub enum Sheet {
     #[default]
     Main,
-    Settings,
     Recent,
     Transcript,
     Help,
@@ -58,8 +57,12 @@ pub enum Msg {
     Resolution(Resolution),
     Video(Video),
     Audio(Audio),
-    Device(Device),
-    Camera(u8),
+    Camera(Source),
+    /// `None` follows the system default.
+    Microphone(Option<Source>),
+    Microphones(Vec<Source>),
+    Options,
+    CloseOptions,
     Blur,
     Mic,
     Open(usize),
@@ -77,6 +80,8 @@ pub(crate) fn focus(id: &'static str) -> Task<Msg> {
         iced::advanced::widget::Id::new(id),
     ))
 }
+/// The focus scope of the options beside the shutter.
+pub(crate) const OPTIONS: &str = "record-options";
 pub struct Record {
     desktop: SingleInstance,
     pub themes: ThemeIntegration,
@@ -94,6 +99,9 @@ pub struct Record {
     pub(crate) speech: crate::speech::Speech,
     pub about_open: bool,
     pub menu: bool,
+    pub options: bool,
+    pub cameras: Vec<Source>,
+    pub microphones: Vec<Source>,
     pub chrome: bool,
     pub fullscreen: bool,
     pub reduced: bool,
@@ -149,6 +157,9 @@ impl Record {
                 speech: Default::default(),
                 about_open: false,
                 menu: false,
+                options: false,
+                cameras: Vec::new(),
+                microphones: Vec::new(),
                 chrome: true,
                 fullscreen: false,
                 reduced,
@@ -171,11 +182,21 @@ impl Record {
     pub fn phase(&self) -> Phase {
         self.snapshot.phase
     }
+    /// The camera is starting again with another setting; the last picture
+    /// stays up meanwhile.
+    pub fn adjusting(&self) -> bool {
+        self.phase() == Phase::Opening && !self.arming && self.snapshot.image.is_some()
+    }
     pub fn overlay(&self) -> bool {
         self.mode.camera() && self.sheet == Sheet::Main && self.snapshot.image.is_some()
     }
     pub fn shown(&self) -> bool {
-        self.chrome || !self.overlay() || self.menu || self.reduce() || self.phase().terminal()
+        self.chrome
+            || !self.overlay()
+            || self.menu
+            || self.options
+            || self.reduce()
+            || self.phase().terminal()
     }
     pub fn subscription(&self) -> Subscription<Msg> {
         Subscription::batch([
@@ -203,7 +224,7 @@ impl Record {
         self.speech.clear();
         let plan = Plan {
             mode: self.mode,
-            prefs: self.prefs,
+            prefs: self.prefs.clone(),
             video_mic: self.mic,
         };
         #[cfg(test)]
@@ -244,7 +265,7 @@ impl Record {
         self.mic = false;
     }
     fn signal(&mut self, c: Control) -> bool {
-        if !self.session.as_ref().is_some_and(|s| s.send(c)) {
+        if !self.session.as_ref().is_some_and(|s| s.send(c.clone())) {
             self.notice = Some(crate::i18n::tr("record-wait-action"));
             return false;
         }
@@ -261,12 +282,37 @@ impl Record {
         }
         true
     }
+    /// Reopens a live preview so a new camera or size shows at once.
+    fn restart(&mut self) {
+        if self.phase() != Phase::Preview && !self.adjusting() {
+            return;
+        }
+        let (image, mic) = (self.snapshot.image.take(), self.mic);
+        let idle = self.camera_idle != 0;
+        self.stop();
+        if idle {
+            return;
+        }
+        self.start();
+        self.snapshot.image = image;
+        self.mic = mic;
+        self.camera_visible = true;
+    }
     fn poll(&mut self) -> Task<Msg> {
         if let Some(s) = &self.session {
+            let last = (self.phase() == Phase::Opening && !self.arming)
+                .then(|| self.snapshot.image.clone())
+                .flatten();
             // Stale snapshots cannot reopen transport or change the shutter's Mic choice.
             let idle = self.session.as_ref().map(|s| s.events().id());
             let saving = self.phase() == Phase::Saving;
             s.read(&mut self.snapshot);
+            if self.snapshot.phase == Phase::Opening && self.snapshot.image.is_none() {
+                self.snapshot.image = last;
+            }
+            if !self.snapshot.cameras.is_empty() {
+                self.cameras.clone_from(&self.snapshot.cameras);
+            }
             if saving && self.snapshot.phase.active() {
                 self.snapshot.phase = Phase::Saving;
             } else if self.snapshot.phase == Phase::Preview
@@ -285,6 +331,7 @@ impl Record {
                 self.session_mode = None;
                 self.chrome = true;
                 self.sheet = Sheet::Main;
+                self.options = false;
                 self.mic = false;
                 if let Some(t) = &self.snapshot.saved {
                     self.recent.insert(0, t.clone());
@@ -307,6 +354,7 @@ impl Record {
             return Task::none();
         }
         self.quitting = exit;
+        self.options = false;
         self.camera_visible(false);
         self.sheet = Sheet::Confirm;
         self.chrome = true;
@@ -336,6 +384,15 @@ impl Record {
                 rx.await.unwrap_or(false)
             },
             |ok| if ok { Msg::Activity } else { Msg::OpenFailed },
+        )
+    }
+    fn probe_microphones(&self) -> Task<Msg> {
+        if cfg!(test) || self.mode == Mode::Photo {
+            return Task::none();
+        }
+        Task::perform(
+            async { tokio::task::spawn_blocking(crate::pipeline::microphones).await },
+            |found| Msg::Microphones(found.unwrap_or_default()),
         )
     }
     fn private_pref(&mut self) {
@@ -425,6 +482,13 @@ impl Record {
         let phase = self.phase();
         let main = self.sheet == Sheet::Main;
         let changeable = !phase.active() && !phase.busy();
+        let options = self.options && (changeable || self.adjusting());
+        if matches!(
+            msg,
+            Msg::Mode(_) | Msg::Primary | Msg::Cancel | Msg::Sheet(_) | Msg::Menu
+        ) {
+            self.options = false
+        }
         let mut persist = false;
         match msg {
             Msg::Capture(id) if self.session.as_ref().is_some_and(|s| s.events().id() == id) => {
@@ -447,7 +511,7 @@ impl Record {
             }
             Msg::CameraIdle(_) => {}
             Msg::Activity => self.chrome = true,
-            Msg::Idle if self.overlay() && !self.menu => self.chrome = false,
+            Msg::Idle if self.overlay() && !self.menu && !self.options => self.chrome = false,
             Msg::AppAbout(event) => {
                 self.menu = false;
                 return event.update(&mut self.about_open);
@@ -507,6 +571,7 @@ impl Record {
                 (Mode::Photo | Mode::Video, Phase::Preview, Some(mode)) if mode == self.mode => {
                     self.signal(Control::Shutter {
                         microphone: self.mode == Mode::Video && self.mic,
+                        prefs: Box::new(self.prefs.clone()),
                     });
                 }
                 (Mode::Voice, Phase::Preview, Some(mode)) if mode.camera() => {
@@ -576,34 +641,55 @@ impl Record {
                 }
                 return focus("done");
             }
-            Msg::Resolution(v) if self.sheet == Sheet::Settings => {
+            Msg::Options if self.options => {
+                self.options = false;
+                return focus("options");
+            }
+            Msg::Options if changeable => {
+                let closing = !main;
+                if closing {
+                    self.speech.retire();
+                    self.sheet = Sheet::Main;
+                    self.sync_camera_visibility(true);
+                }
+                self.options = true;
+                self.chrome = true;
+                return Task::batch([
+                    iced::advanced::widget::operate(enzui_widgets::popover::focus_operation(
+                        iced::advanced::widget::Id::new(OPTIONS),
+                    )),
+                    self.probe_microphones(),
+                ]);
+            }
+            Msg::CloseOptions if self.options => {
+                self.options = false;
+                return focus("options");
+            }
+            Msg::Microphones(found) => self.microphones = found,
+            Msg::Resolution(v) if options => {
                 self.prefs.resolution = v;
-                self.stop();
+                self.restart();
                 persist = true
             }
-            Msg::Photo(v) if self.sheet == Sheet::Settings => {
+            Msg::Photo(v) if options => {
                 self.prefs.photo = v;
-                self.stop();
                 persist = true
             }
-            Msg::Video(v) if self.sheet == Sheet::Settings => {
+            Msg::Video(v) if options => {
                 self.prefs.video = v;
-                self.stop();
                 persist = true
             }
-            Msg::Audio(v) if self.sheet == Sheet::Settings => {
+            Msg::Audio(v) if options => {
                 self.prefs.audio = v;
-                self.stop();
                 persist = true
             }
-            Msg::Camera(i) if self.sheet == Sheet::Settings && i < 4 => {
-                self.prefs.camera = i;
-                self.stop();
+            Msg::Camera(source) if options => {
+                self.prefs.camera = Some(source);
+                self.restart();
                 persist = true
             }
-            Msg::Device(d) if self.sheet == Sheet::Settings => {
-                self.prefs.device = d;
-                self.stop();
+            Msg::Microphone(source) if options => {
+                self.prefs.microphone = source;
                 persist = true
             }
             Msg::Reduce => {
@@ -612,8 +698,7 @@ impl Record {
             }
             Msg::Blur
                 if changeable
-                    && (self.sheet == Sheet::Settings
-                        || main && self.mode.camera() && phase == Phase::Preview) =>
+                    && (self.options || main && self.mode.camera() && phase == Phase::Preview) =>
             {
                 self.prefs.blur = !self.prefs.blur;
                 persist = true;
@@ -657,6 +742,9 @@ impl Record {
     }
     pub fn shortcut(&self, key: Key, ctrl: bool) -> Option<Msg> {
         let k = key.as_ref();
+        if self.options && !ctrl {
+            return matches!(k, Key::Named(Named::Escape)).then_some(Msg::CloseOptions);
+        }
         if self.menu {
             return matches!(k, Key::Named(Named::Escape)).then_some(Msg::Dismiss);
         }
@@ -665,7 +753,7 @@ impl Record {
                 Key::Character("1") => Some(Msg::Mode(0)),
                 Key::Character("2") => Some(Msg::Mode(1)),
                 Key::Character("3") => Some(Msg::Mode(2)),
-                Key::Character(",") => Some(Msg::Sheet(Sheet::Settings)),
+                Key::Character(",") => Some(Msg::Options),
                 Key::Character("q") => Some(Msg::Close),
                 Key::Character("o") => Some(Msg::Sheet(Sheet::Recent)),
                 _ => None,

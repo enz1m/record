@@ -4,6 +4,8 @@ use crate::{
     i18n::{tr, tr_count, tr_with},
     model::*,
 };
+use enzui_core::placement::Side;
+
 use enzui_widgets::{
     action_bar::{ActionItem, Collector, enz_action_bar},
     activity_pulse::enz_activity_pulse,
@@ -13,9 +15,13 @@ use enzui_widgets::{
         enz_button,
     },
     center_clamp_row::center_clamp_row,
+    combo_box::enz_combo_box,
     icon::enz_icon,
     menu_button::ICON_ONLY_TRIGGER_ICON,
+    popover::enz_popover,
+    preferences_row::enz_preferences_row,
     scroll_view::enz_scroll_view,
+    text::{TextSize, enz_text},
     text_field::TextFieldSize,
     theme_lookup::palette,
     title_bar::enz_title_bar,
@@ -140,7 +146,9 @@ fn surface<'a>(content: impl Into<El<'a>>, r: f32) -> El<'a> {
         .into()
 }
 fn compact_tabs(a: &Record) -> bool {
-    a.window.width < 420.
+    // Over the preview the switcher shares the bar with two backed buttons.
+    let room = if a.overlay() { 520. } else { 420. };
+    a.window.width < enzui_theme::text_scale::ui_px(room)
 }
 fn tabs<'a>(a: &Record) -> El<'a> {
     let entries = [
@@ -257,12 +265,14 @@ fn titlebar_actions<'a>(a: &Record) -> Vec<ActionItem<'a, Msg>> {
             Msg::Cancel,
         ));
     } else if !a.phase().busy() && a.sheet == Sheet::Main {
-        items.push(ActionItem::icon(
-            "record.settings",
-            "settings",
-            tr("record-settings"),
-            Msg::Sheet(Sheet::Settings),
-        ));
+        if a.phase() != Phase::Saved {
+            items.push(ActionItem::icon(
+                "record.settings",
+                "settings",
+                tr("record-settings"),
+                Msg::Options,
+            ));
+        }
         items.push(ActionItem::icon(
             "record.recent",
             "folder-open",
@@ -372,7 +382,7 @@ fn busy<'a>(phase: Phase) -> El<'a> {
     }
     container(center).center(Fill).into()
 }
-fn failure<'a>(a: &Record, e: Problem) -> El<'a> {
+fn failure<'a>(a: &'a Record, e: Problem) -> El<'a> {
     let icon = if a.mode.camera() {
         "camera-off"
     } else {
@@ -394,12 +404,13 @@ fn failure<'a>(a: &Record, e: Problem) -> El<'a> {
             Kind::Primary,
         ))
     }
-    center = center.push(
+    center = center.push(with_options(
+        a,
         row![
             action(
                 tr("record-settings"),
-                "settings",
-                Msg::Sheet(Sheet::Settings),
+                "options",
+                Msg::Options,
                 Kind::Primary
             ),
             action(
@@ -410,7 +421,7 @@ fn failure<'a>(a: &Record, e: Problem) -> El<'a> {
             )
         ]
         .spacing(10),
-    );
+    ));
     enz_scroll_view(
         container(center)
             .center_x(Fill)
@@ -425,7 +436,7 @@ fn failure<'a>(a: &Record, e: Problem) -> El<'a> {
     )
     .into_element()
 }
-fn camera_off<'a>(a: &Record) -> El<'a> {
+fn camera_off(a: &Record) -> El<'_> {
     let hint = tr(if a.mode == Mode::Photo {
         "record-photo-preview"
     } else {
@@ -438,11 +449,21 @@ fn camera_off<'a>(a: &Record) -> El<'a> {
             .into_element(),
         heading(tr("record-camera-off"), 22.),
         muted(hint),
-        action(
-            tr("record-turn-on-camera"),
-            "primary",
-            Msg::Primary,
-            Kind::Accent
+        with_options(
+            a,
+            row![
+                // Keeps the main button in the middle.
+                Space::new().width(42.),
+                action(
+                    tr("record-turn-on-camera"),
+                    "primary",
+                    Msg::Primary,
+                    Kind::Accent
+                ),
+                options_button(a)
+            ]
+            .spacing(8)
+            .align_y(Alignment::Center)
         )
     ]
     .spacing(12)
@@ -516,7 +537,7 @@ fn status<'a>(a: &Record) -> El<'a> {
     if phase == Phase::Saving {
         return pill(tr("record-saving"));
     }
-    if phase == Phase::Opening {
+    if phase == Phase::Opening && !a.adjusting() {
         return pill(tr("record-connecting"));
     }
     if a.mode == Mode::Video {
@@ -544,7 +565,7 @@ fn status<'a>(a: &Record) -> El<'a> {
     }
     Space::new().height(0.).into()
 }
-fn camera<'a>(a: &Record) -> El<'a> {
+fn camera(a: &Record) -> El<'_> {
     let Some(handle) = a.snapshot.image.clone() else {
         return camera_off(a);
     };
@@ -558,7 +579,7 @@ fn camera<'a>(a: &Record) -> El<'a> {
         .spacing(if compact { 8 } else { 13 })
         .align_x(Alignment::Center)
         .width(Fill);
-    if phase == Phase::Preview {
+    if phase == Phase::Preview || a.adjusting() {
         let photo = a.mode == Mode::Photo;
         let shutter = round(
             a,
@@ -575,7 +596,8 @@ fn camera<'a>(a: &Record) -> El<'a> {
             true,
             !photo,
         );
-        controls = controls.push(
+        controls = controls.push(with_options(
+            a,
             row![
                 round(
                     a,
@@ -587,23 +609,11 @@ fn camera<'a>(a: &Record) -> El<'a> {
                     false
                 ),
                 shutter,
-                round(
-                    a,
-                    "blur",
-                    if a.prefs.blur { "focus" } else { "aperture" },
-                    tr(if a.prefs.blur {
-                        "record-turn-off-blur"
-                    } else {
-                        "record-blur-center"
-                    }),
-                    Msg::Blur,
-                    false,
-                    a.prefs.blur
-                )
+                options_button(a)
             ]
             .spacing(23)
             .align_y(Alignment::Center),
-        );
+        ));
     } else if phase.active() {
         controls = controls.push(transport(a))
     } else if phase == Phase::Saved {
@@ -828,14 +838,24 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
             saved(a)
         }
     } else {
-        round(
+        with_options(
             a,
-            "primary",
-            "mic",
-            tr("record-start-voice-action"),
-            Msg::Primary,
-            true,
-            true,
+            row![
+                // Keeps the main button in the middle.
+                Space::new().width(42.),
+                round(
+                    a,
+                    "primary",
+                    "mic",
+                    tr("record-start-voice-action"),
+                    Msg::Primary,
+                    true,
+                    true,
+                ),
+                options_button(a)
+            ]
+            .spacing(23)
+            .align_y(Alignment::Center),
         )
     };
     let spaced = column![head, intro, actions]
@@ -846,171 +866,194 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
         .padding([if compact { 2. } else { 14. }, 4.]);
     container(spaced).center(Fill).into()
 }
-fn settings_choice<'a>(
-    label: impl Into<String>,
-    id: &'static str,
-    msg: Msg,
-    selected: bool,
+/// The options of the current mode, centred over the buttons in `actions`.
+/// The popover lies behind them, so a press on the main button still acts
+/// while the options are open.
+fn with_options<'a>(a: &'a Record, actions: impl Into<El<'a>>) -> El<'a> {
+    let anchor = Space::new().width(Fill).height(Fill);
+    let popover = enz_popover(anchor, a.options.then(|| options(a)), || Msg::CloseOptions)
+        .side(Side::Top)
+        .alignment(enzui_core::placement::Alignment::Center)
+        .width(options_width(a))
+        .padding(8.)
+        .label(tr(options_title(a.mode)))
+        .scope(Id::new(crate::app::OPTIONS))
+        .into_element();
+    stack![actions.into()].push_under(popover).into()
+}
+fn options_width(a: &Record) -> f32 {
+    enzui_theme::text_scale::ui_px(372.).min(a.window.width - 24.)
+}
+fn options_button<'a>(a: &Record) -> El<'a> {
+    round(
+        a,
+        "options",
+        "settings",
+        tr(options_title(a.mode)),
+        Msg::Options,
+        false,
+        false,
+    )
+}
+fn options_title(mode: Mode) -> &'static str {
+    match mode {
+        Mode::Photo => "record-photo-options",
+        Mode::Video => "record-video-options",
+        Mode::Voice => "record-voice-options",
+    }
+}
+/// A row whose list picks one of `values`.
+fn choice<'a, T: Clone + PartialEq + 'a>(
+    a: &Record,
+    (icon, label, id): (&'static str, &'static str, &'static str),
+    values: Vec<(String, T)>,
+    current: &T,
+    msg: impl Fn(T) -> Msg + 'a,
 ) -> El<'a> {
-    let label = label.into();
-    enz_button(label, msg)
-        .id(Id::new(id))
-        .size_tokens(ButtonSizeTokens {
-            padding_x: 5.,
-            ..ButtonSize::Lg.tokens()
-        })
-        .fill_width(true)
-        .selected(selected)
-        .kind(if selected {
-            Kind::Accent
-        } else {
-            Kind::Primary
-        })
+    let selected = values.iter().position(|(_, value)| value == current);
+    let (names, values): (Vec<_>, Vec<_>) = values.into_iter().unzip();
+    let name = selected.and_then(|i| names.get(i).cloned());
+    let width = (options_width(a) / 2.).floor();
+    let list = enz_combo_box("", names, name, |_| Msg::Activity)
+        .aria_label(tr(label))
+        .selected_index(selected)
+        .on_select_index(move |i| values.get(i).cloned().map_or(Msg::Activity, &msg))
+        .size(TextFieldSize::Sm)
+        .width(Length::Fixed(width))
+        .id_prefix(id)
+        .into_element();
+    enz_preferences_row(tr(label))
+        .icon(icon)
+        .control(list)
+        .accessory_width(width)
+        .label_min_width(64.)
         .into_element()
 }
-fn settings<'a>(a: &Record) -> El<'a> {
-    let p = a.prefs;
-    let opts = settings_choice;
-    let mut devices = row![].spacing(6);
-    for (i, id) in ["camera-0", "camera-1", "camera-2", "camera-3"]
-        .into_iter()
-        .enumerate()
-    {
-        devices = devices.push(opts(
-            ["0", "1", "2", "3"][i],
-            id,
-            Msg::Camera(i as u8),
-            p.camera == i as u8,
+fn options(a: &Record) -> El<'_> {
+    let p = &a.prefs;
+    let mut rows = column![
+        container(
+            enz_text(tr(options_title(a.mode)))
+                .size(TextSize::Headline)
+                .into_element()
+        )
+        .padding([6., 12.])
+    ]
+    .spacing(2)
+    .width(Fill);
+    if a.mode.camera() {
+        rows = rows.push(cameras(a)).push(choice(
+            a,
+            ("scan", "record-camera-size", "size"),
+            vec![
+                ("640 × 480".into(), Resolution::Standard),
+                ("1280 × 720".into(), Resolution::Hd),
+            ],
+            &p.resolution,
+            Msg::Resolution,
         ));
     }
-    let toggle = |label: &str, id: &'static str, on: bool, msg: Msg| {
-        row![
-            heading(label, 15.),
-            Space::new().width(Fill),
-            enz_button(tr(if on { "record-on" } else { "record-off" }), msg)
-                .id(Id::new(id))
-                .aria_label(tr_with(
-                    "record-toggle-label",
-                    &[
-                        ("label", label),
-                        ("state", &tr(if on { "record-on" } else { "record-off" })),
-                    ],
-                ))
-                .size(ButtonSize::Lg)
-                .kind(if on { Kind::Accent } else { Kind::Primary })
-                .selected(on)
-                .into_element()
-        ]
-        .align_y(Alignment::Center)
-    };
-    let mut rows = column![
-        heading(tr("record-photo-format"), 15.),
-        row![
-            opts(
-                "JPEG",
-                "jpeg",
-                Msg::Photo(Photo::Jpeg),
-                p.photo == Photo::Jpeg
-            ),
-            opts("PNG", "png", Msg::Photo(Photo::Png), p.photo == Photo::Png)
-        ]
-        .spacing(6),
-        heading(tr("record-video-format"), 15.),
-        if sandboxed() {
-            muted("WebM · VP8")
-        } else {
-            row![
-                opts(
-                    "MP4 · H.264",
-                    "mp4",
-                    Msg::Video(Video::Mp4),
-                    p.video == Video::Mp4
-                ),
-                opts(
-                    "WebM · VP8",
-                    "webm",
-                    Msg::Video(Video::Webm),
-                    p.video == Video::Webm
-                )
-            ]
-            .spacing(6)
-            .into()
-        },
-        heading(tr("record-voice-format"), 15.),
-        row![
-            opts("WAV", "wav", Msg::Audio(Audio::Wav), p.audio == Audio::Wav),
-            opts(
-                "FLAC",
-                "flac",
-                Msg::Audio(Audio::Flac),
-                p.audio == Audio::Flac
-            ),
-            opts(
-                "Opus",
-                "opus",
-                Msg::Audio(Audio::Opus),
-                p.audio == Audio::Opus
-            )
-        ]
-        .spacing(6),
-        toggle(&tr("record-blur-title"), "blur", p.blur, Msg::Blur),
-        muted(tr("record-blur-hint")),
-        heading(tr("record-camera-size"), 15.),
-        row![
-            opts(
-                "640 × 480",
-                "sd",
-                Msg::Resolution(Resolution::Standard),
-                p.resolution == Resolution::Standard
-            ),
-            opts(
-                "1280 × 720",
-                "hd",
-                Msg::Resolution(Resolution::Hd),
-                p.resolution == Resolution::Hd
-            )
-        ]
-        .spacing(6),
-        muted(tr("record-camera-size-hint")),
-        heading(tr("record-camera-device"), 15.),
-        devices,
-        heading(tr("record-audio-input"), 15.),
-        if sandboxed() {
-            muted("PulseAudio / PipeWire")
-        } else {
-            row![
-                opts(
-                    "Pulse / PipeWire",
-                    "pulse",
-                    Msg::Device(Device::Pulse),
-                    p.device == Device::Pulse
-                ),
-                opts(
-                    "ALSA",
-                    "alsa",
-                    Msg::Device(Device::Alsa),
-                    p.device == Device::Alsa
-                )
-            ]
-            .spacing(6)
-            .into()
-        },
-        muted(tr("record-audio-hint")),
-        toggle(
-            &tr("record-keep-titlebar"),
-            "motion",
-            a.reduced,
-            Msg::Reduce
-        ),
-        muted(tr("record-media-folders")),
-        muted(tr("record-pause-hint"))
-    ]
-    .spacing(10)
-    .width(Fill);
-    if let Some(note) = &a.notice {
-        rows = rows.push(muted(note))
+    if a.mode != Mode::Photo {
+        let mut found = vec![(tr("record-system-default"), None)];
+        if let Some(chosen) = p.microphone.as_ref().filter(|m| !a.microphones.contains(m)) {
+            found.push((chosen.name.clone(), Some(chosen.clone())));
+        }
+        found.extend(
+            a.microphones
+                .iter()
+                .map(|m| (m.name.clone(), Some(m.clone()))),
+        );
+        rows = rows.push(choice(
+            a,
+            ("mic", "record-audio-input", "microphone"),
+            found,
+            &p.microphone,
+            Msg::Microphone,
+        ));
     }
-    rows.into()
+    match a.mode {
+        Mode::Photo => {
+            rows = rows.push(choice(
+                a,
+                ("image", "record-photo-format", "photo-format"),
+                vec![("JPEG".into(), Photo::Jpeg), ("PNG".into(), Photo::Png)],
+                &p.photo,
+                Msg::Photo,
+            ))
+        }
+        // The sandbox has an encoder for one format only.
+        Mode::Video if sandboxed() => {}
+        Mode::Video => {
+            rows = rows.push(choice(
+                a,
+                ("file-play", "record-video-format", "video-format"),
+                vec![("MP4".into(), Video::Mp4), ("WebM".into(), Video::Webm)],
+                &p.video,
+                Msg::Video,
+            ))
+        }
+        Mode::Voice => {
+            rows = rows.push(choice(
+                a,
+                ("file-music", "record-voice-format", "voice-format"),
+                vec![
+                    ("WAV".into(), Audio::Wav),
+                    ("FLAC".into(), Audio::Flac),
+                    ("Opus".into(), Audio::Opus),
+                ],
+                &p.audio,
+                Msg::Audio,
+            ))
+        }
+    }
+    if a.mode.camera() {
+        rows = rows
+            .push(
+                enz_preferences_row(tr("record-blur-title"))
+                    .icon("focus")
+                    .switch(p.blur, |_| Msg::Blur)
+                    .switch_hover(false)
+                    .id(Id::new("blur"))
+                    .into_element(),
+            )
+            .push(
+                enz_preferences_row(tr("record-keep-titlebar"))
+                    .icon("panel-top")
+                    .switch(a.reduced, |_| Msg::Reduce)
+                    .switch_hover(false)
+                    .id(Id::new("motion"))
+                    .into_element(),
+            );
+    }
+    if let Some(note) = &a.notice {
+        rows = rows.push(container(muted(note)).padding([6., 12.]))
+    }
+    container(
+        enz_scroll_view(rows)
+            .id(Id::new("options-body"))
+            .into_element(),
+    )
+    .height(Length::Shrink.max((a.window.height - 130.).max(160.)))
+    .into()
+}
+fn cameras(a: &Record) -> El<'_> {
+    const ROW: (&str, &str, &str) = ("camera", "record-camera-device", "camera");
+    // The desktop names the cameras once it has let Record use one.
+    if a.cameras.is_empty() {
+        return enz_preferences_row(tr(ROW.1))
+            .icon(ROW.0)
+            .subtitle(tr("record-camera-list-hint"))
+            .subtitle_wrap(true)
+            .into_element();
+    }
+    let chosen = a
+        .prefs
+        .camera
+        .as_ref()
+        .and_then(|chosen| a.cameras.iter().find(|c| c.id == chosen.id))
+        .unwrap_or(&a.cameras[0]);
+    let list = a.cameras.iter().map(|c| (c.name.clone(), c.clone()));
+    choice(a, ROW, list.collect(), chosen, Msg::Camera)
 }
 fn sheet(a: &Record) -> El<'_> {
     if a.sheet == Sheet::Transcript {
@@ -1042,7 +1085,6 @@ fn sheet(a: &Record) -> El<'_> {
         return container(container(body).padding(12)).center(Fill).into();
     }
     let caption = tr(match a.sheet {
-        Sheet::Settings => "record-settings",
         Sheet::Recent => "record-recent-takes",
         _ => "record-keyboard-shortcuts",
     });
@@ -1053,9 +1095,12 @@ fn sheet(a: &Record) -> El<'_> {
     ]
     .align_y(Alignment::Center);
     let inner: El<'_> = match a.sheet {
-        Sheet::Settings => settings(a),
         Sheet::Recent => {
-            let mut list = column![muted(tr("record-session-hint"))].spacing(12);
+            let mut list = column![
+                muted(tr("record-session-hint")),
+                muted(tr("record-media-folders"))
+            ]
+            .spacing(12);
             if a.recent.is_empty() {
                 list = list.push(heading(tr("record-no-takes"), 19.))
             }
@@ -1142,7 +1187,6 @@ fn sheet(a: &Record) -> El<'_> {
                 0.
             )
             .id(Id::new(match a.sheet {
-                Sheet::Settings => "settings-body",
                 Sheet::Recent => "recent-body",
                 _ => "help-body",
             }))

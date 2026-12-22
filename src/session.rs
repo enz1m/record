@@ -17,9 +17,13 @@ use std::{
     thread,
     time::{Duration, Instant},
 };
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Control {
-    Shutter { microphone: bool },
+    /// Takes the photo or starts the video with the formats chosen by now.
+    Shutter {
+        microphone: bool,
+        prefs: Box<Prefs>,
+    },
     Pause,
     Resume,
     Save,
@@ -182,9 +186,9 @@ impl Worker {
         self.events.publish();
     }
     fn begin(&mut self) -> Result<()> {
-        let draft = Draft::new(&self.dir, self.plan)?;
+        let draft = Draft::new(&self.dir, self.plan.clone())?;
         if self.plan.microphone() {
-            self.mic = Some(Reader::start(&self.source, self.plan, true)?)
+            self.mic = Some(Reader::start(&self.source, &self.plan, true)?)
         }
         self.draft = Some(draft);
         self.snapshot.phase = Phase::Opening;
@@ -212,9 +216,9 @@ impl Worker {
     fn run(&mut self) -> Result<()> {
         if self.plan.mode.camera() {
             self.cam = Some(if matches!(self.source, Input::Device) && !cfg!(test) {
-                crate::camera::start(self.plan)?
+                crate::camera::start(self.plan.clone())?
             } else {
-                Reader::start(&self.source, self.plan, false)?
+                Reader::start(&self.source, &self.plan, false)?
             });
         } else {
             self.begin()?
@@ -239,13 +243,18 @@ impl Worker {
                         self.snapshot.phase = Phase::Opening;
                         self.publish();
                     }
-                    (Control::Shutter { .. }, Phase::Preview) if self.plan.mode == Mode::Photo => {
-                        self.draft = Some(Draft::new(&self.dir, self.plan)?);
+                    (Control::Shutter { prefs, .. }, Phase::Preview)
+                        if self.plan.mode == Mode::Photo =>
+                    {
+                        self.plan.prefs.photo = prefs.photo;
+                        self.draft = Some(Draft::new(&self.dir, self.plan.clone())?);
                         return self.finish();
                     }
-                    (Control::Shutter { microphone }, Phase::Preview) => {
+                    (Control::Shutter { microphone, prefs }, Phase::Preview) => {
                         // Mic opt-in belongs to the shutter, not the preview.
                         self.plan.video_mic = microphone;
+                        self.plan.prefs.video = prefs.video;
+                        self.plan.prefs.microphone = prefs.microphone;
                         self.begin()?
                     }
                     (Control::Pause, Phase::Recording) => {
@@ -277,6 +286,11 @@ impl Worker {
                         self.snapshot.signal(&pcm);
                     }
                 }
+            }
+            if let Some(cam) = &mut self.cam
+                && !cam.cameras.is_empty()
+            {
+                self.snapshot.cameras = std::mem::take(&mut cam.cameras);
             }
             if let Some(cam) = &mut self.cam
                 && let Some(mut px) = cam.next()?

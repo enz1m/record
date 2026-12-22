@@ -66,6 +66,20 @@ fn access(cancel: &AtomicBool) -> Result<(std::os::fd::OwnedFd, Vec<camera::Stre
         })
 }
 
+fn source(stream: &camera::Stream) -> Source {
+    let properties = stream.properties();
+    let get = |keys: [&str; 3]| {
+        keys.into_iter()
+            .find_map(|key| properties.get(key).cloned())
+    };
+    let id = get(["node.name", "object.serial", "node.description"]).unwrap_or_default();
+    let name = get(["node.description", "node.nick", "node.name"]).unwrap_or_default();
+    Source {
+        name: name.trim_end_matches(" (V4L2)").to_owned(),
+        id,
+    }
+}
+
 fn pod(value: &spa::pod::Value) -> Result<Vec<u8>> {
     let bytes = spa::pod::serialize::PodSerializer::serialize(Cursor::new(Vec::new()), value)
         .map_err(|_| Problem::Backend)?
@@ -268,10 +282,17 @@ fn run(
         return Ok(());
     }
     let (fd, streams) = access(&cancel)?;
-    let node = streams
-        .get(usize::from(plan.prefs.camera))
+    let resolution = plan.prefs.resolution;
+    let cameras: Vec<_> = streams.iter().map(source).collect();
+    let node = plan
+        .prefs
+        .camera
+        .as_ref()
+        .and_then(|chosen| cameras.iter().position(|camera| camera.id == chosen.id))
+        .map_or_else(|| streams.first(), |index| streams.get(index))
         .ok_or(Problem::CameraAbsent)?
         .node_id();
+    let _ = tx.send(InputEvent::Cameras(crate::pipeline::distinct(cameras)));
     let mainloop = pw::main_loop::MainLoopRc::new(None).map_err(|_| Problem::Backend)?;
     let (loop_tx, loop_rx) = pw::channel::channel();
     let stop = mainloop.clone();
@@ -354,7 +375,7 @@ fn run(
                 kind: parsed.format(),
                 width: size.width,
                 height: size.height,
-                target: plan.prefs.resolution,
+                target: resolution,
             });
             let _ = negotiated.send(InputEvent::Negotiated);
             negotiate_wake.unpark();
@@ -368,8 +389,8 @@ fn run(
                 return;
             };
             let mut pixels = match spare.try_recv() {
-                Ok(pixels) if pixels.len() == plan.prefs.resolution.bytes() => pixels,
-                _ => vec![0; plan.prefs.resolution.bytes()],
+                Ok(pixels) if pixels.len() == resolution.bytes() => pixels,
+                _ => vec![0; resolution.bytes()],
             };
             let result = view(data).and_then(|input| frame(&input, format, &mut pixels));
             if let Err(err) = result {
@@ -387,7 +408,7 @@ fn run(
         })
         .register()
         .map_err(|_| Problem::Backend)?;
-    let values = [format_pod(plan.prefs.resolution)?];
+    let values = [format_pod(resolution)?];
     let mut pods = values
         .iter()
         .map(|v| Pod::from_bytes(v).ok_or(Problem::Backend))

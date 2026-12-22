@@ -62,38 +62,90 @@ pub fn classify(mic: bool, s: &str) -> Problem {
         Problem::CameraAbsent
     }
 }
-fn device(cmd: &mut Command, plan: Plan) -> Result<()> {
-    match plan.prefs.device {
-        Device::Pulse => {
-            if sandboxed() {
-                cmd.args(["-f", "pulse", "-i", "default"]);
-                return Ok(());
-            }
-            let d = std::env::var_os("XDG_RUNTIME_DIR")
-                .map(PathBuf::from)
-                .filter(|p| p.is_absolute())
-                .ok_or(Problem::MicAbsent)?;
-            let socket = d.join("pulse/native");
-            let socket = socket
-                .to_str()
-                .filter(|s| !s.contains([' ', '\n', '\t', ',', ';']))
-                .ok_or(Problem::MicAbsent)?;
-            cmd.args([
-                "-f",
-                "pulse",
-                "-server",
-                &format!("unix:{socket}"),
-                "-i",
-                "default",
-            ]);
-        }
-        Device::Alsa => {
-            cmd.args(["-f", "alsa", "-i", "default"]);
-        }
+fn device(cmd: &mut Command, plan: &Plan) -> Result<()> {
+    let input = plan
+        .prefs
+        .microphone
+        .as_ref()
+        .map_or("default", |source| source.id.as_str());
+    if sandboxed() {
+        cmd.args(["-f", "pulse", "-i", input]);
+        return Ok(());
     }
+    let d = std::env::var_os("XDG_RUNTIME_DIR")
+        .map(PathBuf::from)
+        .filter(|p| p.is_absolute())
+        .ok_or(Problem::MicAbsent)?;
+    let socket = d.join("pulse/native");
+    let socket = socket
+        .to_str()
+        .filter(|s| !s.contains([' ', '\n', '\t', ',', ';']))
+        .ok_or(Problem::MicAbsent)?;
+    cmd.args([
+        "-f",
+        "pulse",
+        "-server",
+        &format!("unix:{socket}"),
+        "-i",
+        input,
+    ]);
     Ok(())
 }
-fn command(src: &Input, plan: Plan, mic: bool) -> Result<Command> {
+/// The microphones connected now, by the names the sound settings show.
+pub fn microphones() -> Vec<Source> {
+    let Ok(child) = Command::new("/usr/bin/ffmpeg")
+        .env_remove("FFREPORT")
+        .args(["-hide_banner", "-sources", "pulse"])
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::null())
+        .spawn()
+    else {
+        return Vec::new();
+    };
+    let mut child = Guard(child);
+    let Some(out) = child.0.stdout.take() else {
+        return Vec::new();
+    };
+    let (tx, rx) = std::sync::mpsc::channel();
+    let _ = thread::Builder::new()
+        .name("record-microphones".into())
+        .spawn(move || {
+            let mut text = String::new();
+            let _ = out.take(65_536).read_to_string(&mut text);
+            let _ = tx.send(text);
+        });
+    rx.recv_timeout(Duration::from_secs(3))
+        .map(|text| parse_sources(&text))
+        .unwrap_or_default()
+}
+/// Reads `ffmpeg -sources` lines such as `* id [Name] (audio)`, leaving out
+/// the monitors that record what the computer plays.
+pub(crate) fn parse_sources(text: &str) -> Vec<Source> {
+    let sources = text.lines().filter_map(|line| {
+        let (id, rest) = line.trim_start_matches(['*', ' ']).split_once(" [")?;
+        let (name, _) = rest.rsplit_once(']')?;
+        (!id.contains(' ') && !id.ends_with(".monitor")).then(|| Source {
+            id: id.to_owned(),
+            name: name.to_owned(),
+        })
+    });
+    distinct(sources.collect())
+}
+/// Numbers sources that share a name, so each can be told apart in a list.
+pub(crate) fn distinct(mut sources: Vec<Source>) -> Vec<Source> {
+    for i in 1..sources.len() {
+        let (before, rest) = sources.split_at_mut(i);
+        let name = rest[0].name.clone();
+        let mut n = 1;
+        while before.iter().any(|s| s.name == rest[0].name) {
+            n += 1;
+            rest[0].name = format!("{name} {n}");
+        }
+    }
+    sources
+}
+fn command(src: &Input, plan: &Plan, mic: bool) -> Result<Command> {
     let mut c = ffmpeg();
     match src {
         Input::Device => {
@@ -240,6 +292,7 @@ pub(crate) enum Join {
 
 pub(crate) enum InputEvent {
     Frame(Packet),
+    Cameras(Vec<Source>),
     Negotiated,
     Failed(Problem),
 }
@@ -253,9 +306,10 @@ pub struct Reader {
     mic: bool,
     last: Option<Instant>,
     had_data: bool,
+    pub(crate) cameras: Vec<Source>,
 }
 impl Reader {
-    pub fn start(src: &Input, plan: Plan, mic: bool) -> Result<Self> {
+    pub fn start(src: &Input, plan: &Plan, mic: bool) -> Result<Self> {
         let mut child = Guard(
             command(src, plan, mic)?
                 .spawn()
@@ -322,6 +376,7 @@ impl Reader {
             mic,
             last: Some(Instant::now()),
             had_data: false,
+            cameras: Vec::new(),
         })
     }
     pub(crate) fn remote(queue: Receiver<InputEvent>, thread: Join) -> Self {
@@ -334,6 +389,7 @@ impl Reader {
             mic: false,
             last: None,
             had_data: false,
+            cameras: Vec::new(),
         }
     }
     pub fn until_timeout(&self) -> Option<Duration> {
@@ -346,6 +402,10 @@ impl Reader {
                 self.last = Some(Instant::now());
                 self.had_data = true;
                 Ok(Some(data))
+            }
+            Ok(InputEvent::Cameras(cameras)) => {
+                self.cameras = cameras;
+                Ok(None)
             }
             Ok(InputEvent::Negotiated) => {
                 self.last = Some(Instant::now());
