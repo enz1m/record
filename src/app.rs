@@ -4,7 +4,10 @@ use crate::{
     session::{Control, Session},
     take,
 };
-use enzui_core::theme_file::integration::{ThemeEvent, ThemeIntegration};
+use enzui_core::{
+    portal::inhibit::{InhibitKinds, Inhibitor},
+    theme_file::integration::{ThemeEvent, ThemeIntegration},
+};
 use enzui_widgets::{single_instance::SingleInstance, title_bar_gesture::WindowCommand};
 use iced::futures::StreamExt;
 use iced::{
@@ -113,6 +116,8 @@ pub struct Record {
     pub quitting: bool,
     pub(crate) camera_idle: u64,
     camera_visible: bool,
+    /// Holds off automatic suspend during a recording.
+    awake: Inhibitor,
     #[cfg(test)]
     pub substitute: Option<(Input, PathBuf)>,
 }
@@ -171,6 +176,7 @@ impl Record {
                 quitting: false,
                 camera_idle: 0,
                 camera_visible: true,
+                awake: Inhibitor::new(InhibitKinds::SUSPEND, crate::i18n::tr("record-recording")),
                 #[cfg(test)]
                 substitute: None,
             },
@@ -271,6 +277,7 @@ impl Record {
             session.cancel()
         }
         self.session_mode = None;
+        self.awake.set(false);
         self.snapshot = Snapshot::default();
         self.camera_idle = 0;
         self.camera_visible = false;
@@ -511,7 +518,10 @@ impl Record {
         let mut persist = false;
         match msg {
             Msg::Capture(id) if self.session.as_ref().is_some_and(|s| s.events().id() == id) => {
-                return self.poll();
+                let task = self.poll();
+                self.awake
+                    .set(!cfg!(test) && (self.phase().active() || self.phase() == Phase::Saving));
+                return task;
             }
             Msg::Activate => return self.desktop.drain(None).1,
             Msg::Theme(e) => return self.themes.update(*e).map(|e| Msg::Theme(Box::new(e))),
