@@ -540,6 +540,7 @@ fn status<'a>(a: &Record) -> El<'a> {
                 ],
             ))
             .size(14)
+            .font(Font::default().tabular())
             .color(Color::WHITE)
         ]
         .align_y(Alignment::Center)
@@ -793,6 +794,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
         .size(if compact { 30. } else { 42. })
         .font(Font {
             weight: font::Weight::Semibold,
+            numeric: font::Numeric::Tabular,
             ..Font::default()
         });
     let no_sound = phase == Phase::Recording && a.snapshot.no_sound;
