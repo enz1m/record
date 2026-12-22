@@ -462,18 +462,18 @@ fn failure<'a>(a: &'a Record, e: Problem) -> El<'a> {
     .into_element()
 }
 fn camera_off(a: &Record) -> El<'_> {
-    let hint = tr(if a.mode == Mode::Photo {
-        "record-photo-preview"
+    let (icon, hint) = if a.mode == Mode::Photo {
+        ("camera", "record-photo-preview")
     } else {
-        "record-video-preview"
-    });
+        ("video", "record-video-preview")
+    };
     let content = column![
-        enz_icon("camera")
+        enz_icon(icon)
             .size(if a.window.height > 400. { 46. } else { 34. })
             .tint_theme_accent()
             .into_element(),
         heading(tr("record-camera-off"), 22.),
-        muted(hint),
+        muted(tr(hint)),
         with_options(
             a,
             row![
