@@ -39,12 +39,16 @@ use iced::{
 };
 use std::time::Duration;
 type El<'a> = Element<'a, Msg>;
+/// A text size of this app at the desktop text size.
+fn px(size: f32) -> f32 {
+    enzui_theme::text_scale::effective().apply_px(size)
+}
 fn red() -> Color {
     Color::from_rgb8(211, 40, 58)
 }
 fn heading<'a>(s: impl Into<String>, size: f32) -> El<'a> {
     text(s.into())
-        .size(size)
+        .size(px(size))
         .font(Font {
             weight: font::Weight::Semibold,
             ..Font::default()
@@ -55,7 +59,7 @@ fn heading<'a>(s: impl Into<String>, size: f32) -> El<'a> {
 }
 fn muted<'a>(s: impl Into<String>) -> El<'a> {
     text(s.into())
-        .size(13)
+        .size(px(13.))
         .style(|t| text::Style {
             color: Some(palette(t).text_muted),
         })
@@ -398,7 +402,7 @@ fn failure<'a>(a: &'a Record, e: Problem) -> El<'a> {
         enz_icon(icon).size(32.).into_element(),
         heading(title, 20.),
         text(e.hint())
-            .size(13)
+            .size(px(13.))
             .width(Fill)
             .align_x(Alignment::Center)
             .style(|t| text::Style {
@@ -494,7 +498,7 @@ fn camera_off(a: &Record) -> El<'_> {
 fn pill<'a>(s: impl Into<String>) -> El<'a> {
     container(
         text(s.into())
-            .size(14)
+            .size(px(14.))
             .font(Font {
                 weight: font::Weight::Semibold,
                 ..Font::default()
@@ -526,7 +530,7 @@ fn status<'a>(a: &Record) -> El<'a> {
             "record-silent"
         });
         let content = row![
-            text("●").size(14).color(if paused {
+            text("●").size(px(14.)).color(if paused {
                 Color::from_rgb8(255, 196, 75)
             } else {
                 Color::from_rgb8(255, 83, 92)
@@ -539,7 +543,7 @@ fn status<'a>(a: &Record) -> El<'a> {
                     ("mic", &mic),
                 ],
             ))
-            .size(14)
+            .size(px(14.))
             .font(Font::default().tabular())
             .color(Color::WHITE)
         ]
@@ -791,7 +795,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
         _ => "record-microphone-off",
     });
     let title = text(duration)
-        .size(if compact { 30. } else { 42. })
+        .size(px(if compact { 30. } else { 42. }))
         .font(Font {
             weight: font::Weight::Semibold,
             numeric: font::Numeric::Tabular,
@@ -813,7 +817,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
             &[("label", &label), ("format", &ext.to_uppercase())],
         )
     })
-    .size(14.)
+    .size(px(14.))
     .align_x(Alignment::Center)
     .style(move |t| text::Style {
         color: Some(if phase == Phase::Recording {
@@ -1198,7 +1202,7 @@ fn sheet(a: &Record) -> El<'_> {
             ] {
                 list = list.push(
                     row![
-                        text(tr(desc)).size(14),
+                        text(tr(desc)).size(px(14.)),
                         Space::new().width(Fill),
                         heading(key, 14.)
                     ]
@@ -1269,7 +1273,7 @@ fn transcript(a: &Record) -> El<'_> {
     let body: El<'_> = match &s.page {
         Page::Ready(text_value) => column![
             text(text_value.plain())
-                .size(17.)
+                .size(px(17.))
                 .wrapping(text::Wrapping::WordOrGlyph),
             muted(tr("record-check-transcript"))
         ]
@@ -1277,7 +1281,7 @@ fn transcript(a: &Record) -> El<'_> {
         .into(),
         Page::Review => column![
             heading(tr("record-transcribe-local"), 20.),
-            text(tr("record-transcript-privacy")).size(15.),
+            text(tr("record-transcript-privacy")).size(px(15.)),
             muted(tr("record-transcript-clears"))
         ]
         .spacing(10)
@@ -1289,11 +1293,11 @@ fn transcript(a: &Record) -> El<'_> {
         .spacing(9)
         .into(),
         Page::Error(error @ crate::speech::Problem::UpdateRequired) => {
-            text(error.label()).size(17.).into()
+            text(error.label()).size(px(17.)).into()
         }
         Page::Error(error) => column![
             heading(tr("record-no-transcript"), 19.),
-            text(error.label()).size(15.)
+            text(error.label()).size(px(15.))
         ]
         .spacing(9)
         .into(),
