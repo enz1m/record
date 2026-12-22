@@ -118,6 +118,9 @@ impl Draft {
         self.samples += pcm.len() as u64 / 2;
         Ok(())
     }
+    pub fn samples(&self) -> u64 {
+        self.samples
+    }
     pub fn duration(&self) -> u64 {
         if self.plan.mode == Mode::Video {
             self.frames * 1000 / FPS

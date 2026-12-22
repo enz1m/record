@@ -388,10 +388,22 @@ fn failure<'a>(a: &'a Record, e: Problem) -> El<'a> {
     } else {
         "mic-off"
     };
+    let title = match &a.prefs.microphone {
+        Some(gone) if e == Problem::MicGone => {
+            tr_with("problem-mic-gone-title", &[("name", &gone.name)])
+        }
+        _ => e.title(),
+    };
     let mut center = column![
         enz_icon(icon).size(32.).into_element(),
-        heading(e.title(), 20.),
-        container(muted(e.hint())).center_x(Fill)
+        heading(title, 20.),
+        text(e.hint())
+            .size(13)
+            .width(Fill)
+            .align_x(Alignment::Center)
+            .style(|t| text::Style {
+                color: Some(palette(t).text_muted),
+            })
     ]
     .spacing(10)
     .align_x(Alignment::Center)
@@ -407,12 +419,21 @@ fn failure<'a>(a: &'a Record, e: Problem) -> El<'a> {
     center = center.push(with_options(
         a,
         row![
-            action(
-                tr("record-settings"),
-                "options",
-                Msg::Options,
-                Kind::Primary
-            ),
+            if e == Problem::MicGone {
+                action(
+                    tr("record-use-system-default"),
+                    "default-microphone",
+                    Msg::UseDefaultMicrophone,
+                    Kind::Primary,
+                )
+            } else {
+                action(
+                    tr("record-settings"),
+                    "options",
+                    Msg::Options,
+                    Kind::Primary,
+                )
+            },
             action(
                 tr("record-try-again"),
                 "primary",
@@ -497,7 +518,9 @@ fn status<'a>(a: &Record) -> El<'a> {
         } else {
             "record-recording"
         });
-        let mic = tr(if a.mic {
+        let mic = tr(if a.mic && a.snapshot.no_sound {
+            "record-mic-no-sound"
+        } else if a.mic {
             "record-mic-on"
         } else {
             "record-silent"
@@ -772,6 +795,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
             weight: font::Weight::Semibold,
             ..Font::default()
         });
+    let no_sound = phase == Phase::Recording && a.snapshot.no_sound;
     let ext = a
         .snapshot
         .saved
@@ -779,11 +803,16 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
         .and_then(|s| s.path.extension())
         .and_then(|s| s.to_str())
         .unwrap_or_else(|| a.prefs.ext(Mode::Voice));
-    let label = text(tr_with(
-        "record-voice-label",
-        &[("label", &label), ("format", &ext.to_uppercase())],
-    ))
+    let label = text(if no_sound {
+        tr("record-no-sound")
+    } else {
+        tr_with(
+            "record-voice-label",
+            &[("label", &label), ("format", &ext.to_uppercase())],
+        )
+    })
     .size(14.)
+    .align_x(Alignment::Center)
     .style(move |t| text::Style {
         color: Some(if phase == Phase::Recording {
             if palette(t).is_dark() {
@@ -955,14 +984,16 @@ fn options(a: &Record) -> El<'_> {
     }
     if a.mode != Mode::Photo {
         let mut found = vec![(tr("record-system-default"), None)];
-        if let Some(chosen) = p.microphone.as_ref().filter(|m| !a.microphones.contains(m)) {
-            found.push((chosen.name.clone(), Some(chosen.clone())));
+        let connected = a.microphones.as_deref().unwrap_or_default();
+        if let Some(chosen) = p.microphone.as_ref().filter(|m| !connected.contains(m)) {
+            let name = if a.microphones.is_some() {
+                tr_with("record-not-connected", &[("name", &chosen.name)])
+            } else {
+                chosen.name.clone()
+            };
+            found.push((name, Some(chosen.clone())));
         }
-        found.extend(
-            a.microphones
-                .iter()
-                .map(|m| (m.name.clone(), Some(m.clone()))),
-        );
+        found.extend(connected.iter().map(|m| (m.name.clone(), Some(m.clone()))));
         rows = rows.push(choice(
             a,
             ("mic", "record-audio-input", "microphone"),

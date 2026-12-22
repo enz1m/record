@@ -3,7 +3,7 @@ use crate::{
     events::Events,
     focus,
     model::*,
-    pipeline::{Input, Reader, Result},
+    pipeline::{self, Input, Reader, Result},
     take::Draft,
 };
 use iced::widget::image::Handle;
@@ -30,6 +30,8 @@ pub enum Control {
     Blur(bool),
 }
 const COMMAND_CAPACITY: usize = 8;
+/// Two seconds of samples. A working microphone picks up some noise long before.
+const NO_SOUND_AFTER: u64 = 2 * SAMPLE_RATE;
 pub struct Session {
     control: SyncSender<Control>,
     abort: Arc<AtomicBool>,
@@ -57,6 +59,7 @@ impl Session {
             visible: visible.clone(),
             filter: None,
             preview: Cadence::default(),
+            heard: false,
             live: live.clone(),
             rx,
             snapshot: Snapshot {
@@ -175,6 +178,8 @@ struct Worker {
     draft: Option<Draft>,
     filter: Option<focus::Filter>,
     preview: Cadence,
+    /// Whether this take's microphone delivered anything but digital silence.
+    heard: bool,
 }
 impl Worker {
     fn publish(&self) {
@@ -188,7 +193,14 @@ impl Worker {
     fn begin(&mut self) -> Result<()> {
         let draft = Draft::new(&self.dir, self.plan.clone())?;
         if self.plan.microphone() {
-            self.mic = Some(Reader::start(&self.source, &self.plan, true)?)
+            self.mic = Some(Reader::start(&self.source, &self.plan, true)?);
+            self.heard = false;
+            // Asked while the input opens, so recording starts no later.
+            if matches!(self.source, Input::Device)
+                && let Some(connected) = pipeline::microphones()
+            {
+                pipeline::require_microphone(self.plan.prefs.microphone.as_ref(), &connected)?;
+            }
         }
         self.draft = Some(draft);
         self.snapshot.phase = Phase::Opening;
@@ -275,6 +287,8 @@ impl Worker {
                 if self.snapshot.phase != Phase::Paused {
                     let draft = self.draft.as_mut().ok_or(Problem::Empty)?;
                     draft.audio(&pcm)?;
+                    self.heard |= pcm.iter().any(|byte| *byte != 0);
+                    self.snapshot.no_sound = !self.heard && draft.samples() >= NO_SOUND_AFTER;
                     if self.plan.mode == Mode::Voice {
                         self.snapshot.signal(&pcm);
                         self.snapshot.phase = Phase::Recording;

@@ -770,6 +770,22 @@ fn microphone_list_names_each_input_once() {
 }
 
 #[test]
+fn a_recording_needs_the_microphone_it_was_set_to() {
+    use crate::pipeline::require_microphone as require;
+    let desk = Source {
+        id: "usb-1".into(),
+        name: "Desk Mic".into(),
+    };
+    let other = [Source {
+        id: "usb-2".into(),
+        name: "Headset".into(),
+    }];
+    assert_eq!(require(None, &[]), Err(Problem::MicMissing));
+    assert_eq!(require(Some(&desk), &other), Err(Problem::MicGone));
+    assert_eq!(require(None, &other), Ok(()));
+}
+
+#[test]
 fn photo_video_switches_reconfigure_the_capture_mode() {
     let d = tempfile::tempdir().unwrap();
     let mut a = fixture(false, Mode::Photo);

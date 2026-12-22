@@ -91,8 +91,20 @@ fn device(cmd: &mut Command, plan: &Plan) -> Result<()> {
     ]);
     Ok(())
 }
+/// Refuses to record without the microphone the person expects. The sound server
+/// would otherwise hand over another input or what the computer plays.
+pub fn require_microphone(chosen: Option<&Source>, connected: &[Source]) -> Result<()> {
+    if connected.is_empty() {
+        return Err(Problem::MicMissing);
+    }
+    if chosen.is_some_and(|chosen| connected.iter().all(|m| m.id != chosen.id)) {
+        return Err(Problem::MicGone);
+    }
+    Ok(())
+}
 /// The microphones connected now, by the names the sound settings show.
-pub fn microphones() -> Vec<Source> {
+/// `None` when the sound server cannot be asked.
+pub fn microphones() -> Option<Vec<Source>> {
     let Ok(child) = Command::new("/usr/bin/ffmpeg")
         .env_remove("FFREPORT")
         .args(["-hide_banner", "-sources", "pulse"])
@@ -101,12 +113,10 @@ pub fn microphones() -> Vec<Source> {
         .stderr(Stdio::null())
         .spawn()
     else {
-        return Vec::new();
+        return None;
     };
     let mut child = Guard(child);
-    let Some(out) = child.0.stdout.take() else {
-        return Vec::new();
-    };
+    let out = child.0.stdout.take()?;
     let (tx, rx) = std::sync::mpsc::channel();
     let _ = thread::Builder::new()
         .name("record-microphones".into())
@@ -116,8 +126,10 @@ pub fn microphones() -> Vec<Source> {
             let _ = tx.send(text);
         });
     rx.recv_timeout(Duration::from_secs(3))
+        .ok()
+        // The sound server always lists at least one monitor.
+        .filter(|text| text.contains(" ["))
         .map(|text| parse_sources(&text))
-        .unwrap_or_default()
 }
 /// Reads `ffmpeg -sources` lines such as `* id [Name] (audio)`, leaving out
 /// the monitors that record what the computer plays.

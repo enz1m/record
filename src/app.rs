@@ -60,7 +60,9 @@ pub enum Msg {
     Camera(Source),
     /// `None` follows the system default.
     Microphone(Option<Source>),
-    Microphones(Vec<Source>),
+    Microphones(Option<Vec<Source>>),
+    /// Records with the system default instead of a microphone that is gone.
+    UseDefaultMicrophone,
     Options,
     CloseOptions,
     Blur,
@@ -101,7 +103,8 @@ pub struct Record {
     pub menu: bool,
     pub options: bool,
     pub cameras: Vec<Source>,
-    pub microphones: Vec<Source>,
+    /// `None` until the sound server has listed them.
+    pub microphones: Option<Vec<Source>>,
     pub chrome: bool,
     pub fullscreen: bool,
     pub reduced: bool,
@@ -159,7 +162,7 @@ impl Record {
                 menu: false,
                 options: false,
                 cameras: Vec::new(),
-                microphones: Vec::new(),
+                microphones: None,
                 chrome: true,
                 fullscreen: false,
                 reduced,
@@ -690,6 +693,13 @@ impl Record {
             }
             Msg::Microphone(source) if options => {
                 self.prefs.microphone = source;
+                persist = true
+            }
+            Msg::UseDefaultMicrophone if self.snapshot.problem == Some(Problem::MicGone) => {
+                self.prefs.microphone = None;
+                self.start();
+                // The camera reopens with the microphone still included.
+                self.mic = self.mode == Mode::Video;
                 persist = true
             }
             Msg::Reduce => {

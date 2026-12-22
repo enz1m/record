@@ -190,6 +190,10 @@ pub enum Problem {
     CameraBusy,
     MicDenied,
     MicAbsent,
+    /// Nothing is connected that could record.
+    MicMissing,
+    /// The chosen microphone is not connected, but another is.
+    MicGone,
     Backend,
     Disconnected,
     Encoder,
@@ -205,6 +209,8 @@ impl Problem {
             Self::CameraDenied => "problem-camera-denied-title",
             Self::CameraBusy => "problem-camera-busy-title",
             Self::MicAbsent => "problem-mic-absent-title",
+            Self::MicMissing => "problem-mic-missing-title",
+            Self::MicGone => "problem-mic-gone-title",
             Self::MicDenied => "problem-mic-denied-title",
             Self::Disconnected => "problem-disconnected-title",
             Self::Backend => "problem-backend-title",
@@ -221,6 +227,8 @@ impl Problem {
             Self::CameraBusy => "problem-camera-busy-hint",
             Self::CameraDenied | Self::MicDenied => "problem-denied-hint",
             Self::MicAbsent => "problem-mic-absent-hint",
+            Self::MicMissing => "problem-mic-missing-hint",
+            Self::MicGone => "problem-mic-gone-hint",
             Self::Backend => "problem-backend-hint",
             Self::Disconnected | Self::Timeout => "problem-input-hint",
             Self::Encoder => "problem-encoder-hint",
@@ -245,6 +253,8 @@ pub struct Snapshot {
     pub cameras: Vec<Source>,
     pub blurred: bool,
     pub wave: VecDeque<f32>,
+    /// Set once the microphone has delivered only digital silence for a while.
+    pub no_sound: bool,
     pub saved: Option<Take>,
     pub problem: Option<Problem>,
     pub recovery: Option<PathBuf>,
@@ -257,6 +267,7 @@ impl Snapshot {
         self.cameras.clone_from(&other.cameras);
         self.blurred = other.blurred;
         self.wave.clone_from(&other.wave);
+        self.no_sound = other.no_sound;
         self.saved.clone_from(&other.saved);
         self.problem = other.problem;
         self.recovery.clone_from(&other.recovery);
