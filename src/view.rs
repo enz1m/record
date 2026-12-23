@@ -86,7 +86,7 @@ fn round<'a>(
     let diameter = if big {
         if a.window.height < 390. { 52. } else { 60. }
     } else {
-        42.
+        px(42.)
     };
     let dark = Color::from_rgba8(23, 25, 31, 0.80);
     let mut t = ButtonTokens::from_palette(&palette(&a.theme()));
@@ -118,7 +118,7 @@ fn round<'a>(
         height: diameter,
         radius: diameter / 2.,
         padding_x: 0.,
-        icon_size: if big { 25. } else { 20. },
+        icon_size: if big { 25. } else { px(20.) },
         ..ButtonSize::Xl.tokens()
     };
     enz_button(label.clone(), msg)
@@ -494,7 +494,7 @@ fn camera_off(a: &Record) -> El<'_> {
             a,
             row![
                 // Keeps the main button in the middle.
-                Space::new().width(42.),
+                Space::new().width(px(42.)),
                 action(
                     tr("record-turn-on-camera"),
                     "primary",
