@@ -1,5 +1,15 @@
 # Record changes
 
+## 0.5.7 — 2026-12-23
+
+- Recording options sit beside the shutter.
+- A recording that ends unexpectedly is kept, also when its microphone is unplugged.
+- The computer no longer goes to sleep by itself while you record.
+- Record says when there is no microphone.
+- Everything in the app grows with the text size you choose in Settings.
+- Menus are calmer and wide enough for their text, and tooltips appear only where an icon needs explaining.
+- The new texts are available in all supported languages.
+
 ## Unreleased
 
 - A recording is kept when the microphone or camera goes away, the disk is nearly full, the session ends or Record is closed by force. Record says what happened, at once or when you next open it, and also finds recordings that earlier versions left behind.
