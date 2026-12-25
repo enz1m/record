@@ -32,10 +32,14 @@
   <url type="homepage">https://github.com/enz1m/record</url>
   <url type="bugtracker">https://github.com/enz1m/record/issues</url>
   <screenshots>
-    <screenshot type="default"><caption>Recording a voice note</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/light.png</image></screenshot>
-    <screenshot><caption>Recording a voice note in dark mode</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/dark.png</image></screenshot>
-    <screenshot><caption>A voice note transcribed on this device</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/green.png</image></screenshot>
-    <screenshot><caption>Camera preview</caption><image>https://raw.githubusercontent.com/enz1m/record/main/docs/screenshots/purple.png</image></screenshot>
+    <screenshot type="default">
+      <caption>Record recording a voice note</caption>
+      <image>https://raw.githubusercontent.com/enz1m/record/ad954c00ba6a5d5e269936862062e8e17ba382ec/docs/screenshots/window-light.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Record in dark mode</caption>
+      <image>https://raw.githubusercontent.com/enz1m/record/ad954c00ba6a5d5e269936862062e8e17ba382ec/docs/screenshots/window-dark.png</image>
+    </screenshot>
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
