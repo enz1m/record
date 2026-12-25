@@ -1,5 +1,9 @@
 # Record changes
 
+## 0.5.8 — 2026-12-26
+
+- Text fields have an edit menu, and text and glass are drawn more cleanly.
+
 ## 0.5.7 — 2026-12-23
 
 - Recording options sit beside the shutter.
