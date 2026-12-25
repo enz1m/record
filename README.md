@@ -4,7 +4,14 @@ Take photos, record webcam video and save voice memos. Pause a take or discard i
 
 [Record guide](https://enzim.dev/docs/apps/record)
 
-<img src="docs/screenshots/light.png" width="300" alt="Recording a voice note"> <img src="docs/screenshots/dark.png" width="300" alt="Recording a voice note in dark mode">
+<table>
+  <tr>
+    <td align="center"><a href="docs/screenshots/window-light.png"><img src="docs/screenshots/window-light.png" width="390" alt="Record recording a voice note, light"></a><br><sub>Light</sub></td>
+    <td align="center"><a href="docs/screenshots/window-dark.png"><img src="docs/screenshots/window-dark.png" width="390" alt="Record recording a voice note, dark"></a><br><sub>Dark</sub></td>
+  </tr>
+</table>
+
+Click a screenshot to enlarge. The screenshots show example data.
 
 ## Install
 
