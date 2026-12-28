@@ -1,5 +1,9 @@
 # Record changes
 
+## 0.5.10 — 2026-12-28
+
+- Choose your microphone before starting a voice recording.
+
 ## 0.5.9 — 2026-12-26
 
 - In full screen, the app reaches every edge of the screen.
