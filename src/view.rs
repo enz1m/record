@@ -889,11 +889,14 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
             saved(a)
         }
     } else {
+        let selector_width = ((a.window.width - 120.) / 2.).clamp(72., 200.);
         with_options(
             a,
-            row![
-                // Keeps the main button in the middle.
-                Space::new().width(42.),
+            center_clamp_row(
+                container(options_button(a))
+                    .width(Length::Fixed(selector_width))
+                    .align_x(Alignment::End)
+                    .into(),
                 round(
                     a,
                     "primary",
@@ -903,10 +906,18 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
                     true,
                     true,
                 ),
-                options_button(a)
-            ]
-            .spacing(23)
-            .align_y(Alignment::Center),
+                choice_list(
+                    "record-audio-input",
+                    "voice-microphone",
+                    microphone_choices(a),
+                    &a.prefs.microphone,
+                    selector_width,
+                    !phase.active() && !phase.busy(),
+                    Msg::Microphone,
+                ),
+            )
+            .width(Length::Fill.max(500.))
+            .height(Length::Fixed(64.)),
         )
     };
     let spaced = column![head, intro, actions]
@@ -961,24 +972,54 @@ fn choice<'a, T: Clone + PartialEq + 'a>(
     current: &T,
     msg: impl Fn(T) -> Msg + 'a,
 ) -> El<'a> {
+    let width = (options_width(a) / 2.).floor();
+    enz_preferences_row(tr(label))
+        .icon(icon)
+        .control(choice_list(label, id, values, current, width, true, msg))
+        .accessory_width(width)
+        .label_min_width(64.)
+        .into_element()
+}
+fn choice_list<'a, T: Clone + PartialEq + 'a>(
+    label: &'static str,
+    id: &'static str,
+    values: Vec<(String, T)>,
+    current: &T,
+    width: f32,
+    enabled: bool,
+    msg: impl Fn(T) -> Msg + 'a,
+) -> El<'a> {
     let selected = values.iter().position(|(_, value)| value == current);
     let (names, values): (Vec<_>, Vec<_>) = values.into_iter().unzip();
     let name = selected.and_then(|i| names.get(i).cloned());
-    let width = (options_width(a) / 2.).floor();
-    let list = enz_combo_box("", names, name, |_| Msg::Activity)
+    enz_combo_box("", names, name, |_| Msg::Activity)
         .aria_label(tr(label))
+        .enabled(enabled)
         .selected_index(selected)
         .on_select_index(move |i| values.get(i).cloned().map_or(Msg::Activity, &msg))
         .size(TextFieldSize::Sm)
         .width(Length::Fixed(width))
         .id_prefix(id)
-        .into_element();
-    enz_preferences_row(tr(label))
-        .icon(icon)
-        .control(list)
-        .accessory_width(width)
-        .label_min_width(64.)
         .into_element()
+}
+fn microphone_choices(a: &Record) -> Vec<(String, Option<Source>)> {
+    let mut found = vec![(tr("record-system-default"), None)];
+    let connected = a.microphones.as_deref().unwrap_or_default();
+    if let Some(chosen) = a
+        .prefs
+        .microphone
+        .as_ref()
+        .filter(|m| !connected.contains(m))
+    {
+        let name = if a.microphones.is_some() {
+            tr_with("record-not-connected", &[("name", &chosen.name)])
+        } else {
+            chosen.name.clone()
+        };
+        found.push((name, Some(chosen.clone())));
+    }
+    found.extend(connected.iter().map(|m| (m.name.clone(), Some(m.clone()))));
+    found
 }
 fn options(a: &Record) -> El<'_> {
     let p = &a.prefs;
@@ -1004,22 +1045,11 @@ fn options(a: &Record) -> El<'_> {
             Msg::Resolution,
         ));
     }
-    if a.mode != Mode::Photo {
-        let mut found = vec![(tr("record-system-default"), None)];
-        let connected = a.microphones.as_deref().unwrap_or_default();
-        if let Some(chosen) = p.microphone.as_ref().filter(|m| !connected.contains(m)) {
-            let name = if a.microphones.is_some() {
-                tr_with("record-not-connected", &[("name", &chosen.name)])
-            } else {
-                chosen.name.clone()
-            };
-            found.push((name, Some(chosen.clone())));
-        }
-        found.extend(connected.iter().map(|m| (m.name.clone(), Some(m.clone()))));
+    if a.mode == Mode::Video {
         rows = rows.push(choice(
             a,
             ("mic", "record-audio-input", "microphone"),
-            found,
+            microphone_choices(a),
             &p.microphone,
             Msg::Microphone,
         ));

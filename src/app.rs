@@ -149,39 +149,42 @@ impl Record {
             .unwrap_or_default()
             .for_runtime(sandboxed());
         let localizer = enzui_core::localization::current();
+        let app = Self {
+            desktop,
+            themes,
+            path,
+            session: None,
+            session_mode: None,
+            arming: false,
+            mode,
+            window: size(mode),
+            sheet: Sheet::Main,
+            prefs,
+            mic: false,
+            snapshot: Snapshot::default(),
+            recent: Vec::new(),
+            speech: Default::default(),
+            about_open: false,
+            menu: false,
+            options: false,
+            cameras: Vec::new(),
+            microphones: None,
+            chrome: true,
+            fullscreen: false,
+            reduced,
+            notice: None,
+            quitting: false,
+            camera_idle: 0,
+            camera_visible: true,
+            awake: Inhibitor::new(InhibitKinds::SUSPEND, crate::i18n::tr("record-recording")),
+            #[cfg(test)]
+            substitute: None,
+        };
+        let microphones = app.probe_microphones();
         (
-            Self {
-                desktop,
-                themes,
-                path,
-                session: None,
-                session_mode: None,
-                arming: false,
-                mode,
-                window: size(mode),
-                sheet: Sheet::Main,
-                prefs,
-                mic: false,
-                snapshot: Snapshot::default(),
-                recent: Vec::new(),
-                speech: Default::default(),
-                about_open: false,
-                menu: false,
-                options: false,
-                cameras: Vec::new(),
-                microphones: None,
-                chrome: true,
-                fullscreen: false,
-                reduced,
-                notice: None,
-                quitting: false,
-                camera_idle: 0,
-                camera_visible: true,
-                awake: Inhibitor::new(InhibitKinds::SUSPEND, crate::i18n::tr("record-recording")),
-                #[cfg(test)]
-                substitute: None,
-            },
+            app,
             Task::batch([
+                microphones,
                 task.map(|e| Msg::Theme(Box::new(e))),
                 if cfg!(test) {
                     Task::none()
@@ -597,7 +600,8 @@ impl Record {
             }
             Msg::Mode(i) if changeable && main => {
                 if let Some(mode) = Mode::from_tab(i) {
-                    return self.switch(mode);
+                    let switch = self.switch(mode);
+                    return Task::batch([switch, self.probe_microphones()]);
                 }
             }
             Msg::Primary if main => match (self.mode, phase, self.session_mode) {
@@ -723,7 +727,9 @@ impl Record {
                 self.restart();
                 persist = true
             }
-            Msg::Microphone(source) if options => {
+            Msg::Microphone(source)
+                if options || (changeable && main && self.mode == Mode::Voice) =>
+            {
                 self.prefs.microphone = source;
                 persist = true
             }
