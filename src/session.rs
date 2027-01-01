@@ -66,7 +66,7 @@ impl Session {
             filter: None,
             preview: Cadence::default(),
             heard: false,
-            sure: None,
+            checking_route: false,
             live: live.clone(),
             rx,
             snapshot: Snapshot {
@@ -210,8 +210,7 @@ struct Worker {
     preview: Cadence,
     /// Whether this take's microphone delivered anything but digital silence.
     heard: bool,
-    /// The samples that surely come from the microphone while its stream may have moved.
-    sure: Option<u64>,
+    checking_route: bool,
 }
 impl Worker {
     fn publish(&self) {
@@ -242,17 +241,12 @@ impl Worker {
         self.publish();
         Ok(())
     }
-    fn lost_microphone(&mut self) -> Result<()> {
-        let draft = self.draft.as_mut().ok_or(Problem::Empty)?;
-        if let Some(samples) = self.sure.take() {
-            draft.cut(samples)?;
-        }
-        self.snapshot.ms = draft.duration();
+    fn lost_microphone(&mut self) {
+        self.checking_route = false;
         self.mic.take();
         self.snapshot.phase = Phase::Paused;
         self.snapshot.mic_lost = true;
         self.publish();
-        Ok(())
     }
     fn finish(&mut self) -> Result<()> {
         // Release the devices before encoding or opening any output.
@@ -359,19 +353,14 @@ impl Worker {
             let mut changed = false;
             while let Some(route) = self.mic.as_ref().and_then(Reader::route) {
                 progress = true;
-                let draft = self.draft.as_mut().ok_or(Problem::Empty)?;
                 match route {
-                    Route::Changed => {
-                        self.sure.get_or_insert(draft.samples());
-                    }
-                    Route::Kept => self.sure = None,
+                    Route::Changed => self.checking_route = true,
+                    Route::Kept => self.checking_route = false,
                     Route::Lost => {
                         if self.plan.prefs.microphone.is_some() {
-                            self.lost_microphone()?;
+                            self.lost_microphone();
                             break;
                         }
-                        draft.cut(self.sure.take().unwrap_or(draft.samples()))?;
-                        self.snapshot.ms = draft.duration();
                         return Err(Problem::Disconnected);
                     }
                 }
@@ -380,14 +369,14 @@ impl Worker {
                 Err(Problem::Disconnected | Problem::Timeout)
                     if self.plan.prefs.microphone.is_some() && self.snapshot.phase.active() =>
                 {
-                    self.lost_microphone()?;
+                    self.lost_microphone();
                     continue;
                 }
                 result => result?.flatten(),
             };
             if let Some(pcm) = pcm {
                 progress = true;
-                if self.snapshot.phase != Phase::Paused && self.sure.is_none() {
+                if self.snapshot.phase != Phase::Paused && !self.checking_route {
                     let draft = self.draft.as_mut().ok_or(Problem::Empty)?;
                     draft.audio(&pcm)?;
                     self.heard |= pcm.iter().any(|byte| *byte != 0);
@@ -417,7 +406,7 @@ impl Worker {
                 let visible = self.visible.load(Ordering::Acquire);
                 let encode = self.draft.is_some()
                     && !paused
-                    && self.sure.is_none()
+                    && !self.checking_route
                     && (!self.plan.microphone() || !self.snapshot.wave.is_empty());
                 let opening = self.snapshot.phase == Phase::Opening;
                 let first = opening && (encode || self.draft.is_none());
