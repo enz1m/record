@@ -43,6 +43,9 @@
   </screenshots>
   <content_rating type="oars-1.1"/>
   <releases>
+    <release version="0.5.12" date="2027-01-01">
+      <description><p>Record keeps the last picture on screen if the camera stalls and responds to controls while catching up.</p></description>
+    </release>
     <release version="0.5.11" date="2026-12-30">
       <description><p>The first window uses your chosen light or dark colors immediately. The app also redraws more reliably with software rendering.</p></description>
     </release>

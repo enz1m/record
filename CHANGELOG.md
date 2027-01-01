@@ -1,5 +1,9 @@
 # Record changes
 
+## 0.5.12 — 2027-01-01
+
+- Record keeps the last picture on screen if the camera stalls and responds to controls while catching up.
+
 ## 0.5.11 — 2026-12-30
 
 - The first window uses your chosen light or dark colors immediately. The app also redraws more reliably with software rendering.
