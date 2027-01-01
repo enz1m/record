@@ -11,6 +11,7 @@ use std::{
     io::{BufWriter, Write},
     os::unix::fs::{DirBuilderExt, FileExt, OpenOptionsExt, PermissionsExt},
     path::{Path, PathBuf},
+    time::Instant,
 };
 use tempfile::TempDir;
 const PREFIX: &str = ".record-take-";
@@ -102,6 +103,7 @@ pub struct Draft {
     video: Option<VideoSink>,
     audio: Option<BufWriter<File>>,
     frames: u64,
+    silent_start: Option<(Instant, u64)>,
     samples: u64,
 }
 impl Draft {
@@ -154,17 +156,25 @@ impl Draft {
             video,
             audio,
             frames: 0,
+            silent_start: None,
             samples: 0,
         })
+    }
+    pub fn resume(&mut self) {
+        self.silent_start = None;
     }
     pub fn frame(&mut self, pixels: &[u8]) -> Result<()> {
         let sink = self.video.as_mut().ok_or(Problem::Encoder)?;
         // When recording two devices, follow captured PCM if their clocks
         // diverge by more than two frames. Avoid long-take A/V drift.
         let needed = if self.plan.microphone() {
-            sync_count(self.frames, self.samples)
+            u64::from(sync_count(self.frames, self.samples))
         } else {
-            1
+            let (start, first) = *self
+                .silent_start
+                .get_or_insert_with(|| (Instant::now(), self.frames));
+            let elapsed = (start.elapsed().as_nanos() * u128::from(FPS) / 1_000_000_000) as u64;
+            (first + elapsed + 1).saturating_sub(self.frames)
         };
         for _ in 0..needed {
             sink.frame(pixels)?;

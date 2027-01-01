@@ -319,6 +319,7 @@ impl Worker {
                         self.snapshot.phase = Phase::Paused;
                     }
                     (Control::Resume, Phase::Paused) => {
+                        self.draft.as_mut().ok_or(Problem::Empty)?.resume();
                         self.snapshot.phase = Phase::Recording;
                     }
                     (Control::Save, phase) if phase.active() => return self.finish(),
