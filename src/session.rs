@@ -391,6 +391,7 @@ impl Worker {
                             .get_or_insert_with(|| focus::Filter::new(self.plan.prefs.resolution));
                         filter.apply(&mut px);
                     }
+                    let px = bytes::Bytes::from_owner(px);
                     if let Some(draft) = self.draft.as_mut() {
                         if encode {
                             draft.frame(&px)?;
@@ -403,8 +404,7 @@ impl Worker {
                     if needs_preview {
                         self.snapshot.blurred = self.plan.prefs.blur;
                         let (w, h) = self.plan.prefs.resolution.dims();
-                        self.snapshot.image =
-                            Some(Handle::from_rgba(w, h, bytes::Bytes::from_owner(px)));
+                        self.snapshot.image = Some(Handle::from_rgba(w, h, px));
                         changed = true;
                     }
                 }

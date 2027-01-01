@@ -646,3 +646,23 @@ fn blur_transition_protects_still_before_next_frame() {
     send(&mut a, Msg::Cancel);
     assert_eq!(a.phase(), Phase::Off);
 }
+#[test]
+fn the_last_picture_stays_until_the_sound_ends() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = cfg(Mode::Video);
+    plan.video_mic = true;
+    let pixels = bytes::Bytes::from(vec![0; plan.prefs.resolution.bytes()]);
+    let mut draft = Draft::new(dir.path(), plan).unwrap();
+    draft.frame(&pixels).unwrap();
+    draft.audio(&vec![1; SAMPLE_RATE as usize * 2]).unwrap();
+    let saved = draft.finish(None).unwrap();
+    assert_eq!(saved.duration, 1000);
+    assert!(saved.problem.is_none());
+    let output = Command::new("/usr/bin/ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(saved.path)
+        .args(["-map", "0:a", "-f", "s16le", "pipe:1"])
+        .output()
+        .unwrap();
+    assert!(output.status.success() && output.stdout.len() >= 2 * SAMPLE_RATE as usize);
+}

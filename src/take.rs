@@ -104,6 +104,7 @@ pub struct Draft {
     audio: Option<BufWriter<File>>,
     frames: u64,
     silent_start: Option<(Instant, u64)>,
+    last: Option<bytes::Bytes>,
     samples: u64,
 }
 impl Draft {
@@ -157,13 +158,14 @@ impl Draft {
             audio,
             frames: 0,
             silent_start: None,
+            last: None,
             samples: 0,
         })
     }
     pub fn resume(&mut self) {
         self.silent_start = None;
     }
-    pub fn frame(&mut self, pixels: &[u8]) -> Result<()> {
+    pub fn frame(&mut self, pixels: &bytes::Bytes) -> Result<()> {
         let sink = self.video.as_mut().ok_or(Problem::Encoder)?;
         // When recording two devices, follow captured PCM if their clocks
         // diverge by more than two frames. Avoid long-take A/V drift.
@@ -176,6 +178,9 @@ impl Draft {
             let elapsed = (start.elapsed().as_nanos() * u128::from(FPS) / 1_000_000_000) as u64;
             (first + elapsed + 1).saturating_sub(self.frames)
         };
+        if needed > 0 && self.plan.microphone() {
+            self.last = Some(pixels.clone());
+        }
         for _ in 0..needed {
             sink.frame(pixels)?;
             self.frames += 1
@@ -234,7 +239,16 @@ impl Draft {
                 .and_then(|_| a.get_ref().sync_all())
                 .map_err(|_| Problem::Storage)
         });
-        let picture = self.video.take().map_or(Ok(()), VideoSink::finish);
+        let picture = self.video.take().map_or(Ok(()), |mut video| {
+            if let Some(last) = self.last.take() {
+                let target = self.samples.saturating_mul(FPS).div_ceil(SAMPLE_RATE);
+                while self.frames < target {
+                    video.frame(&last)?;
+                    self.frames += 1;
+                }
+            }
+            video.finish()
+        });
         sound.and(picture)
     }
     fn encode(&self, out: &Path) -> Result<()> {
@@ -261,9 +275,6 @@ impl Draft {
                 c.args([
                     "-map",
                     "1:a:0",
-                    "-af",
-                    "apad",
-                    "-shortest",
                     "-c:a",
                     if self.plan.prefs.video == Video::Mp4 {
                         "aac"
