@@ -34,6 +34,10 @@ cargo run --locked -- --check
 
 See [Contributing](CONTRIBUTING.md) for checks and [the changelog](CHANGELOG.md) for releases.
 
+## Community
+
+Questions, ideas or something to show? Join the [enzimOS forum](https://forum.enzim.dev).
+
 ## License
 
 [MIT](LICENSE)
