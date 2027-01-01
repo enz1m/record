@@ -251,9 +251,10 @@ fn closing_without_an_answer_keeps_the_recording_for_the_next_start() {
             .map(|e| e.unwrap().path())
             .find(|p| p.is_dir())
     };
-    for (mode, codecs) in [
-        (Mode::Voice, &["pcm_s16le"][..]),
-        (Mode::Video, &["h264", "opus"]),
+    for (mode, codecs, sealable) in [
+        (Mode::Voice, &["pcm_s16le"][..], true),
+        (Mode::Video, &["h264", "opus"], true),
+        (Mode::Video, &["h264", "opus"], false),
     ] {
         let mut plan = cfg(mode);
         plan.video_mic = mode == Mode::Video;
@@ -268,6 +269,11 @@ fn closing_without_an_answer_keeps_the_recording_for_the_next_start() {
         wait(&s, |v| v.phase == Phase::Recording && v.ms >= 600);
         assert!(crate::take::save_staged(&staged().unwrap(), mode).is_none());
         drop(s);
+        if !sealable {
+            use std::os::unix::fs::PermissionsExt;
+            let sound = staged().unwrap().join("audio.wav");
+            fs::set_permissions(sound, fs::Permissions::from_mode(0o400)).unwrap();
+        }
         let take = crate::take::save_staged(&staged().unwrap(), mode).unwrap();
         assert!(take.duration >= 500 && staged().is_none());
         let shot = Snapshot {

@@ -416,11 +416,18 @@ pub fn save_staged(staging: &Path, mode: Mode) -> Option<Take> {
             return None;
         }
     }
-    let samples = File::options()
-        .write(true)
-        .open(&sound)
-        .and_then(|sound| seal(&sound))
-        .map_or(0, |bytes| bytes / 2);
+    let samples = match sound.metadata() {
+        Ok(file) => {
+            // Without this the header still says to read the sound to its end.
+            let _ = File::options()
+                .write(true)
+                .open(&sound)
+                .and_then(|sound| seal(&sound));
+            file.len().saturating_sub(HEADER) / 2
+        }
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => 0,
+        Err(_) => return None,
+    };
     let whole = staging.join("ready.mkv");
     let _ = fs::remove_file(&whole);
     if mode == Mode::Video && camera.metadata().is_ok_and(|m| m.len() > 0) {
