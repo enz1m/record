@@ -387,7 +387,7 @@ impl Worker {
             };
             if let Some(pcm) = pcm {
                 progress = true;
-                if self.snapshot.phase != Phase::Paused {
+                if self.snapshot.phase != Phase::Paused && self.sure.is_none() {
                     let draft = self.draft.as_mut().ok_or(Problem::Empty)?;
                     draft.audio(&pcm)?;
                     self.heard |= pcm.iter().any(|byte| *byte != 0);
@@ -417,6 +417,7 @@ impl Worker {
                 let visible = self.visible.load(Ordering::Acquire);
                 let encode = self.draft.is_some()
                     && !paused
+                    && self.sure.is_none()
                     && (!self.plan.microphone() || !self.snapshot.wave.is_empty());
                 let opening = self.snapshot.phase == Phase::Opening;
                 let first = opening && (encode || self.draft.is_none());

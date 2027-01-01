@@ -7,6 +7,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
         mpsc::{Receiver, TryRecvError, sync_channel},
     },
     thread,
@@ -62,12 +63,13 @@ pub fn classify(mic: bool, s: &str) -> Problem {
         Problem::CameraAbsent
     }
 }
-fn device(cmd: &mut Command, plan: &Plan) -> Result<()> {
+fn device(cmd: &mut Command, plan: &Plan, stream: &str) -> Result<()> {
     let input = plan
         .prefs
         .microphone
         .as_ref()
         .map_or("default", |source| source.id.as_str());
+    cmd.args(["-stream_name", stream]);
     if sandboxed() {
         cmd.args(["-f", "pulse", "-i", input]);
         return Ok(());
@@ -157,7 +159,7 @@ pub(crate) fn distinct(mut sources: Vec<Source>) -> Vec<Source> {
     }
     sources
 }
-fn command(src: &Input, plan: &Plan, mic: bool) -> Result<Command> {
+fn command(src: &Input, plan: &Plan, mic: bool, stream: &str) -> Result<Command> {
     let mut c = ffmpeg();
     match src {
         Input::Device => {
@@ -170,7 +172,7 @@ fn command(src: &Input, plan: &Plan, mic: bool) -> Result<Command> {
                 });
             }
             if mic {
-                device(&mut c, plan)?;
+                device(&mut c, plan, stream)?;
             }
         }
         #[cfg(test)]
@@ -246,7 +248,7 @@ struct Watch {
     routes: Receiver<Route>,
 }
 impl Watch {
-    fn start(recorder: u32, chosen: Option<String>) -> Option<Self> {
+    fn start(stream: String, chosen: Option<String>, epoch: Arc<AtomicU64>) -> Option<Self> {
         let mut events = pactl(&["subscribe"])
             .stdout(Stdio::piped())
             .spawn()
@@ -266,8 +268,25 @@ impl Watch {
                 let kept = || {
                     let outputs = listed(&["--format=json", "list", "source-outputs"]);
                     let sources = listed(&["list", "short", "sources"]);
-                    records_microphone(&outputs, &sources, recorder, chosen.as_deref())
+                    records_microphone(&outputs, &sources, &stream, chosen.as_deref())
                 };
+                let deadline = Instant::now() + Duration::from_millis(200);
+                loop {
+                    match kept() {
+                        Some(false) => {
+                            tell(Route::Lost);
+                            return;
+                        }
+                        None if Instant::now() < deadline => {
+                            thread::sleep(Duration::from_millis(20))
+                        }
+                        _ => break,
+                    }
+                }
+                epoch.store(1, Ordering::Release);
+                if !tell(Route::Kept) {
+                    return;
+                }
                 for line in lines.map_while(std::io::Result::ok) {
                     if !(line.contains("'remove' on source #")
                         || line.contains("'change' on source-output #"))
@@ -275,19 +294,27 @@ impl Watch {
                         continue;
                     }
                     // A stream that moves to another microphone is without one for a moment.
-                    let told = tell(Route::Changed)
-                        && tell(
-                            if kept() || {
-                                thread::sleep(Duration::from_millis(300));
-                                kept()
-                            } {
-                                Route::Kept
-                            } else {
-                                Route::Lost
-                            },
-                        );
-                    if !told {
-                        break;
+                    epoch.fetch_add(1, Ordering::AcqRel);
+                    if !tell(Route::Changed) {
+                        return;
+                    }
+                    if kept() != Some(true) {
+                        thread::sleep(Duration::from_millis(300));
+                        loop {
+                            match kept() {
+                                Some(true) => break,
+                                Some(false) => {
+                                    tell(Route::Lost);
+                                    return;
+                                }
+                                None if Arc::strong_count(&epoch) == 1 => return,
+                                None => thread::sleep(Duration::from_millis(100)),
+                            }
+                        }
+                    }
+                    epoch.fetch_add(1, Ordering::AcqRel);
+                    if !tell(Route::Kept) {
+                        return;
                     }
                 }
             })
@@ -307,36 +334,36 @@ fn pactl(args: &[&str]) -> Command {
     c
 }
 fn listed(args: &[&str]) -> String {
-    pactl(args)
+    Command::new("/usr/bin/timeout")
+        .args(["--foreground", "0.15", "/usr/bin/pactl"])
+        .args(args)
+        .env("LC_ALL", "C")
         .output()
+        .ok()
+        .filter(|out| out.status.success())
         .map(|out| String::from_utf8_lossy(&out.stdout).into_owned())
         .unwrap_or_default()
 }
-/// Whether the stream of the process `recorder` still records a microphone. A
-/// stream that isn't listed has ended by itself or can't be asked about.
+// The server and Flatpak can see different process IDs for the same stream.
 pub(crate) fn records_microphone(
     outputs: &str,
     sources: &str,
-    recorder: u32,
+    stream: &str,
     chosen: Option<&str>,
-) -> bool {
-    let Ok(serde_json::Value::Array(outputs)) = serde_json::from_str(outputs) else {
-        return true;
-    };
-    let recorder = recorder.to_string();
-    let Some(output) = outputs
+) -> Option<bool> {
+    let outputs: serde_json::Value = serde_json::from_str(outputs).ok()?;
+    let output = outputs
+        .as_array()?
         .iter()
-        .find(|o| o["properties"]["application.process.id"] == recorder.as_str())
-    else {
-        return true;
-    };
-    let source = output["source"].to_string();
-    sources.lines().any(|line| {
+        .find(|o| o["properties"]["media.name"] == stream)?;
+    let source = output["source"].as_u64()?.to_string();
+    sources.lines().find_map(|line| {
         let mut fields = line.split('\t');
-        fields.next() == Some(source.as_str())
-            && fields.next().is_some_and(|name| {
-                !name.ends_with(".monitor") && chosen.is_none_or(|id| id == name)
-            })
+        if fields.next()? != source {
+            return None;
+        }
+        let name = fields.next()?;
+        Some(!name.ends_with(".monitor") && chosen.is_none_or(|id| id == name))
     })
 }
 struct Guard(Child);
@@ -447,11 +474,32 @@ pub struct Reader {
 }
 impl Reader {
     pub fn start(src: &Input, plan: &Plan, mic: bool) -> Result<Self> {
+        let stream = format!(
+            "Record-{}",
+            std::time::SystemTime::now()
+                .duration_since(std::time::UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_nanos()
+        );
         let mut child = Guard(
-            command(src, plan, mic)?
+            command(src, plan, mic, &stream)?
                 .spawn()
                 .map_err(|_| Problem::Backend)?,
         );
+        // A read spanning a route change is unsafe even if the same microphone returns.
+        let epoch = Arc::new(AtomicU64::new(0));
+        let watch = if mic && matches!(src, Input::Device) {
+            Watch::start(
+                stream,
+                plan.prefs.microphone.as_ref().map(|m| m.id.clone()),
+                epoch.clone(),
+            )
+        } else {
+            None
+        };
+        if watch.is_none() {
+            epoch.store(1, Ordering::Release);
+        }
         let mut out = child.0.stdout.take().ok_or(Problem::Backend)?;
         let err = child.0.stderr.take().ok_or(Problem::Backend)?;
         let (tx, rx) = sync_channel(if mic { 8 } else { 2 });
@@ -488,10 +536,20 @@ impl Reader {
                         }
                     };
                     // read_exact overwrites every byte before sharing it.
-                    if out.read_exact(&mut data).is_err()
-                        || tx
-                            .send(InputEvent::Frame(Packet::new(data, recycle.clone())))
-                            .is_err()
+                    let route = epoch.load(Ordering::Acquire);
+                    if out.read_exact(&mut data).is_err() {
+                        break;
+                    }
+                    let current = epoch.load(Ordering::Acquire);
+                    if current.is_multiple_of(2)
+                        || (route != current && !(route == 0 && current == 1))
+                    {
+                        let _ = recycle.try_send(data);
+                        continue;
+                    }
+                    if tx
+                        .send(InputEvent::Frame(Packet::new(data, recycle.clone())))
+                        .is_err()
                     {
                         break;
                     }
@@ -505,14 +563,7 @@ impl Reader {
             .map_err(|_| Problem::Backend)?;
 
         Ok(Self {
-            watch: (mic && matches!(src, Input::Device))
-                .then(|| {
-                    Watch::start(
-                        child.0.id(),
-                        plan.prefs.microphone.as_ref().map(|m| m.id.clone()),
-                    )
-                })
-                .flatten(),
+            watch,
             _guard: Some(child),
             thread: None,
             queue: rx,
