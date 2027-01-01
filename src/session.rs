@@ -276,6 +276,7 @@ impl Worker {
         } else {
             self.begin()?
         }
+        let mut pending = None;
         loop {
             if self.abort.load(Ordering::Acquire) {
                 self.snapshot = Snapshot::default();
@@ -296,7 +297,9 @@ impl Worker {
             // Apply queued transport requests before consuming the next input packet.
             let mut progress = false;
             for _ in 0..COMMAND_CAPACITY {
-                let Ok(cmd) = self.rx.try_recv() else { break };
+                let Some(cmd) = pending.take().or_else(|| self.rx.try_recv().ok()) else {
+                    break;
+                };
                 progress = true;
                 match (cmd, self.snapshot.phase) {
                     (Control::Blur(on), Phase::Preview) => {
@@ -425,7 +428,12 @@ impl Worker {
                     let px = bytes::Bytes::from_owner(px);
                     if let Some(draft) = self.draft.as_mut() {
                         if encode {
-                            draft.frame(&px)?;
+                            draft.frame(&px, || {
+                                if pending.is_none() {
+                                    pending = self.rx.try_recv().ok();
+                                }
+                                pending.is_some() || self.abort.load(Ordering::Acquire)
+                            })?;
                             self.snapshot.phase = Phase::Recording;
                             self.snapshot.ms = draft.duration();
                         }

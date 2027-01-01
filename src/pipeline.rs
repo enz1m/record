@@ -656,7 +656,7 @@ impl Drop for Reader {
         }
     }
 }
-pub struct VideoSink(Guard, usize);
+pub struct VideoSink(Guard, usize, Vec<u8>);
 impl VideoSink {
     pub fn new(path: &Path, format: Video, res: Resolution) -> Result<Self> {
         let mut c = ffmpeg();
@@ -711,24 +711,58 @@ impl VideoSink {
         ])
         .arg(path)
         .stdin(Stdio::piped());
-        Ok(Self(
-            Guard(c.spawn().map_err(|_| Problem::Backend)?),
-            res.bytes(),
-        ))
+        let child = Guard(c.spawn().map_err(|_| Problem::Backend)?);
+        rustix::io::ioctl_fionbio(child.0.stdin.as_ref().ok_or(Problem::Encoder)?, true)
+            .map_err(|_| Problem::Encoder)?;
+        Ok(Self(child, res.bytes(), Vec::new()))
     }
-    pub fn frame(&mut self, pixels: &[u8]) -> Result<()> {
+    pub fn frame(&mut self, pixels: &[u8], interrupted: &mut impl FnMut() -> bool) -> Result<()> {
         if pixels.len() != self.1 {
             return Err(Problem::Encoder);
         }
-        self.0
-            .0
-            .stdin
-            .as_mut()
-            .ok_or(Problem::Encoder)?
-            .write_all(pixels)
-            .map_err(|_| Problem::Encoder)
+        self.write(pixels, interrupted)
     }
-    pub fn finish(self) -> Result<()> {
+    pub fn drain(&mut self, interrupted: &mut impl FnMut() -> bool) -> Result<bool> {
+        if !self.2.is_empty() {
+            let tail = std::mem::take(&mut self.2);
+            self.write(&tail, interrupted)?;
+        }
+        Ok(self.2.is_empty())
+    }
+    fn write(&mut self, mut pixels: &[u8], interrupted: &mut impl FnMut() -> bool) -> Result<()> {
+        use rustix::event::{PollFd, PollFlags, poll};
+        let pipe = self.0.0.stdin.as_mut().ok_or(Problem::Encoder)?;
+        let mut progress = Instant::now();
+        while !pixels.is_empty() {
+            match pipe.write(pixels) {
+                Ok(0) => return Err(Problem::Encoder),
+                Ok(n) => {
+                    pixels = &pixels[n..];
+                    progress = Instant::now();
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                    if interrupted() {
+                        // Raw video has no frame delimiters. Save must finish this frame after acknowledging Stop.
+                        self.2.extend_from_slice(pixels);
+                        return Ok(());
+                    }
+                    if progress.elapsed() >= Duration::from_secs(20) {
+                        return Err(Problem::Encoder);
+                    }
+                    let timeout = Duration::from_millis(25)
+                        .try_into()
+                        .map_err(|_| Problem::Encoder)?;
+                    poll(&mut [PollFd::new(pipe, PollFlags::OUT)], Some(&timeout))
+                        .map_err(|_| Problem::Encoder)?;
+                }
+                Err(error) if error.kind() == std::io::ErrorKind::Interrupted => {}
+                Err(_) => return Err(Problem::Encoder),
+            }
+        }
+        Ok(())
+    }
+    pub fn finish(mut self) -> Result<()> {
+        self.drain(&mut || false)?;
         self.0.finish()
     }
 }
@@ -736,6 +770,27 @@ impl VideoSink {
 #[cfg(test)]
 mod reader_tests {
     use super::*;
+
+    #[test]
+    fn stop_interrupts_a_stalled_encoder_without_losing_the_frame_tail() {
+        let child = Guard(
+            Command::new("sleep")
+                .arg("30")
+                .stdin(Stdio::piped())
+                .spawn()
+                .unwrap(),
+        );
+        rustix::io::ioctl_fionbio(child.0.stdin.as_ref().unwrap(), true).unwrap();
+        let pixels = vec![0; 4 * 1024 * 1024];
+        let mut sink = VideoSink(child, pixels.len(), Vec::new());
+        let start = Instant::now();
+        sink.frame(&pixels, &mut || {
+            start.elapsed() >= Duration::from_millis(100)
+        })
+        .unwrap();
+        assert!(!sink.2.is_empty());
+        assert!(start.elapsed() < Duration::from_secs(5));
+    }
 
     #[test]
     fn negotiated_stream_stalls_time_out_but_permission_wait_does_not() {

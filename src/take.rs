@@ -155,8 +155,15 @@ impl Draft {
     pub fn resume(&mut self) {
         self.silent_start = None;
     }
-    pub fn frame(&mut self, pixels: &bytes::Bytes) -> Result<()> {
+    pub fn frame(
+        &mut self,
+        pixels: &bytes::Bytes,
+        mut interrupted: impl FnMut() -> bool,
+    ) -> Result<()> {
         let sink = self.video.as_mut().ok_or(Problem::Encoder)?;
+        if !sink.drain(&mut interrupted)? {
+            return Ok(());
+        }
         let needed = if self.plan.microphone() {
             let target = self.samples.saturating_mul(FPS) / SAMPLE_RATE;
             (target + 1).saturating_sub(self.frames)
@@ -165,14 +172,17 @@ impl Draft {
                 .silent_start
                 .get_or_insert_with(|| (Instant::now(), self.frames));
             let elapsed = (start.elapsed().as_nanos() * u128::from(FPS) / 1_000_000_000) as u64;
-            (first + elapsed + 1).saturating_sub(self.frames)
+            (first + elapsed + 1).saturating_sub(self.frames).min(8)
         };
         if needed > 0 {
             for _ in 1..needed {
-                sink.frame(self.last.as_ref().unwrap_or(pixels))?;
+                sink.frame(self.last.as_ref().unwrap_or(pixels), &mut interrupted)?;
                 self.frames += 1;
+                if interrupted() {
+                    return Ok(());
+                }
             }
-            sink.frame(pixels)?;
+            sink.frame(pixels, &mut interrupted)?;
             self.frames += 1;
             self.last = Some(pixels.clone());
         }
@@ -218,10 +228,11 @@ impl Draft {
                 .map_err(|_| Problem::Storage)
         });
         let picture = self.video.take().map_or(Ok(()), |mut video| {
+            video.drain(&mut || false)?;
             if let Some(last) = self.last.take() {
                 let target = self.samples.saturating_mul(FPS).div_ceil(SAMPLE_RATE);
                 while self.frames < target {
-                    video.frame(&last)?;
+                    video.frame(&last, &mut || false)?;
                     self.frames += 1;
                 }
             }

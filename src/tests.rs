@@ -661,7 +661,7 @@ fn the_last_picture_stays_until_the_sound_ends() {
     plan.video_mic = true;
     let pixels = bytes::Bytes::from(vec![0; plan.prefs.resolution.bytes()]);
     let mut draft = Draft::new(dir.path(), plan).unwrap();
-    draft.frame(&pixels).unwrap();
+    draft.frame(&pixels, || false).unwrap();
     draft.audio(&vec![1; SAMPLE_RATE as usize * 2]).unwrap();
     let saved = draft.finish(None).unwrap();
     assert_eq!(saved.duration, 1000);
@@ -682,9 +682,13 @@ fn the_returning_picture_does_not_fill_the_camera_gap() {
     plan.video_mic = true;
     let size = plan.prefs.resolution.bytes();
     let mut draft = Draft::new(dir.path(), plan).unwrap();
-    draft.frame(&bytes::Bytes::from(vec![0; size])).unwrap();
+    draft
+        .frame(&bytes::Bytes::from(vec![0; size]), || false)
+        .unwrap();
     draft.audio(&vec![0; SAMPLE_RATE as usize * 2]).unwrap();
-    draft.frame(&bytes::Bytes::from(vec![255; size])).unwrap();
+    draft
+        .frame(&bytes::Bytes::from(vec![255; size]), || false)
+        .unwrap();
     let take = draft.finish(None).unwrap();
     assert!(take.problem.is_none());
     let decoded = Command::new("/usr/bin/ffmpeg")
