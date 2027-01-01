@@ -538,6 +538,9 @@ fn status<'a>(a: &Record) -> El<'a> {
         } else {
             "record-recording"
         });
+        if a.snapshot.mic_lost {
+            return pill(tr("record-mic-lost"));
+        }
         let mic = tr(if a.mic && a.snapshot.no_sound {
             "record-mic-no-sound"
         } else if a.mic {
@@ -806,6 +809,7 @@ fn voice<'a>(a: &'a Record) -> El<'a> {
     let duration = display_time(a.snapshot.ms);
     let label = tr(match phase {
         Phase::Recording => "record-recording",
+        Phase::Paused if a.snapshot.mic_lost => "record-mic-lost",
         Phase::Paused => "record-paused-input",
         Phase::Saved => "record-voice-saved",
         _ => "record-microphone-off",

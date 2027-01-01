@@ -153,3 +153,4 @@ cli-check-ok = レコード { $version } · FFmpeg が利用可能 · 開いて�
 cli-usage = 使用法: enzim-record [--photo | --ビデオ | --音声] [--光 | --dark] [--reduce-motion] [--check | --バージョン]
 cli-unknown-option = 不明なオプションです。 enzim-record --help を使用します。
 cli-graphical-session = レコードにはグラフィカルセッションが必要です。ヘッドレスセルフチェックには enzim-record --check を使用します。
+record-mic-lost = 一時停止中です。選択したマイクを再接続して再開してください。

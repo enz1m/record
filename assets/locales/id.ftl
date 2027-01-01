@@ -153,3 +153,4 @@ cli-check-ok = Rekam { $version } · FFmpeg tersedia · tidak ada perangkat yang
 cli-usage = Penggunaan: enzim-rekam [--photo | --video | --suara] [--cahaya | --gelap] [--mengurangi gerakan] [--centang | --versi]
 cli-unknown-option = Opsi tidak diketahui. Gunakan enzim-record --help.
 cli-graphical-session = Rekam membutuhkan sesi grafis. Gunakan enzim-record --check untuk pemeriksaan mandiri tanpa kepala.
+record-mic-lost = Dijeda. Sambungkan kembali mikrofon yang dipilih untuk melanjutkan.

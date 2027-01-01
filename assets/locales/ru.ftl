@@ -153,3 +153,4 @@ cli-check-ok = Запись { $version } · FFmpeg доступна · ни од
 cli-usage = Использование: энзим-запись [--фото | --видео | --voice] [--light | --dark] [--reduce-motion] [--check | --версия]
 cli-unknown-option = Неизвестный вариант. Используйте enzim-record --help.
 cli-graphical-session = Для записи требуется графический сеанс. Используйте enzim-record --check для автономной самопроверки.
+record-mic-lost = Пауза. Для продолжения снова подключите выбранный микрофон.

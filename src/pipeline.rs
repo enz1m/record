@@ -246,7 +246,7 @@ struct Watch {
     routes: Receiver<Route>,
 }
 impl Watch {
-    fn start(recorder: u32) -> Option<Self> {
+    fn start(recorder: u32, chosen: Option<String>) -> Option<Self> {
         let mut events = pactl(&["subscribe"])
             .stdout(Stdio::piped())
             .spawn()
@@ -266,7 +266,7 @@ impl Watch {
                 let kept = || {
                     let outputs = listed(&["--format=json", "list", "source-outputs"]);
                     let sources = listed(&["list", "short", "sources"]);
-                    records_microphone(&outputs, &sources, recorder)
+                    records_microphone(&outputs, &sources, recorder, chosen.as_deref())
                 };
                 for line in lines.map_while(std::io::Result::ok) {
                     if !(line.contains("'remove' on source #")
@@ -314,7 +314,12 @@ fn listed(args: &[&str]) -> String {
 }
 /// Whether the stream of the process `recorder` still records a microphone. A
 /// stream that isn't listed has ended by itself or can't be asked about.
-pub(crate) fn records_microphone(outputs: &str, sources: &str, recorder: u32) -> bool {
+pub(crate) fn records_microphone(
+    outputs: &str,
+    sources: &str,
+    recorder: u32,
+    chosen: Option<&str>,
+) -> bool {
     let Ok(serde_json::Value::Array(outputs)) = serde_json::from_str(outputs) else {
         return true;
     };
@@ -329,9 +334,9 @@ pub(crate) fn records_microphone(outputs: &str, sources: &str, recorder: u32) ->
     sources.lines().any(|line| {
         let mut fields = line.split('\t');
         fields.next() == Some(source.as_str())
-            && fields
-                .next()
-                .is_some_and(|name| !name.ends_with(".monitor"))
+            && fields.next().is_some_and(|name| {
+                !name.ends_with(".monitor") && chosen.is_none_or(|id| id == name)
+            })
     })
 }
 struct Guard(Child);
@@ -501,7 +506,12 @@ impl Reader {
 
         Ok(Self {
             watch: (mic && matches!(src, Input::Device))
-                .then(|| Watch::start(child.0.id()))
+                .then(|| {
+                    Watch::start(
+                        child.0.id(),
+                        plan.prefs.microphone.as_ref().map(|m| m.id.clone()),
+                    )
+                })
                 .flatten(),
             _guard: Some(child),
             thread: None,

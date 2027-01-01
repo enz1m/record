@@ -153,3 +153,4 @@ cli-check-ok = 录音 { $version } · FFmpeg 可用 · 未打开设备
 cli-usage = 用法：enzim-record [--photo | --video | --voice] [--light | --dark] [--reduce-motion] [--check | --version]
 cli-unknown-option = 未知选项。请使用 enzim-record --help。
 cli-graphical-session = 录音需要图形会话。请使用 enzim-record --check 进行无界面自检。
+record-mic-lost = 已暂停。请重新连接所选麦克风以继续。

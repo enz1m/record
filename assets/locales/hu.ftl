@@ -153,3 +153,4 @@ cli-check-ok = Record { $version } · FFmpeg elérhető · nem nyílt meg eszkö
 cli-usage = Használat: enzim-record [--photo | --video | --voice] [--light | --dark] [--reduce-motion] [--check | --version]
 cli-unknown-option = Ismeretlen kapcsoló. Használja az enzim-record --help parancsot.
 cli-graphical-session = A Record grafikus munkamenetet igényel. Használja az enzim-record --check parancsot grafikus felület nélküli önellenőrzéshez.
+record-mic-lost = Szünetel. A folytatáshoz csatlakoztassa újra a kiválasztott mikrofont.

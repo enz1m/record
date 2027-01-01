@@ -153,3 +153,4 @@ cli-check-ok = Record { $version } · FFmpeg tillgängligt · inga enheter öppn
 cli-usage = Användning: enzim-record [--photo | --video | --voice] [--light | --dark] [--reduce-motion] [--check | --version]
 cli-unknown-option = Okänt alternativ. Använd enzim-record --help.
 cli-graphical-session = Record kräver en grafisk session. Använd enzim-record --check för ett självtest utan grafiskt gränssnitt.
+record-mic-lost = Pausad. Anslut den valda mikrofonen igen för att fortsätta.

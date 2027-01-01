@@ -242,6 +242,18 @@ impl Worker {
         self.publish();
         Ok(())
     }
+    fn lost_microphone(&mut self) -> Result<()> {
+        let draft = self.draft.as_mut().ok_or(Problem::Empty)?;
+        if let Some(samples) = self.sure.take() {
+            draft.cut(samples)?;
+        }
+        self.snapshot.ms = draft.duration();
+        self.mic.take();
+        self.snapshot.phase = Phase::Paused;
+        self.snapshot.mic_lost = true;
+        self.publish();
+        Ok(())
+    }
     fn finish(&mut self) -> Result<()> {
         // Release the devices before encoding or opening any output.
         self.cam.take();
@@ -319,6 +331,24 @@ impl Worker {
                         self.snapshot.phase = Phase::Paused;
                     }
                     (Control::Resume, Phase::Paused) => {
+                        if self.snapshot.mic_lost {
+                            let Some(connected) = pipeline::microphones() else {
+                                continue;
+                            };
+                            if pipeline::require_microphone(
+                                self.plan.prefs.microphone.as_ref(),
+                                &connected,
+                            )
+                            .is_err()
+                            {
+                                continue;
+                            }
+                            let Ok(mic) = Reader::start(&self.source, &self.plan, true) else {
+                                continue;
+                            };
+                            self.mic = Some(mic);
+                            self.snapshot.mic_lost = false;
+                        }
                         self.draft.as_mut().ok_or(Problem::Empty)?.resume();
                         self.snapshot.phase = Phase::Recording;
                     }
@@ -336,15 +366,26 @@ impl Worker {
                     }
                     Route::Kept => self.sure = None,
                     Route::Lost => {
-                        draft.cut(self.sure.unwrap_or_default())?;
+                        if self.plan.prefs.microphone.is_some() {
+                            self.lost_microphone()?;
+                            break;
+                        }
+                        draft.cut(self.sure.take().unwrap_or(draft.samples()))?;
                         self.snapshot.ms = draft.duration();
                         return Err(Problem::Disconnected);
                     }
                 }
             }
-            if let Some(mic) = &mut self.mic
-                && let Some(pcm) = mic.next()?
-            {
+            let pcm = match self.mic.as_mut().map(Reader::next).transpose() {
+                Err(Problem::Disconnected | Problem::Timeout)
+                    if self.plan.prefs.microphone.is_some() && self.snapshot.phase.active() =>
+                {
+                    self.lost_microphone()?;
+                    continue;
+                }
+                result => result?.flatten(),
+            };
+            if let Some(pcm) = pcm {
                 progress = true;
                 if self.snapshot.phase != Phase::Paused {
                     let draft = self.draft.as_mut().ok_or(Problem::Empty)?;

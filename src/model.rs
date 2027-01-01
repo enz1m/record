@@ -257,6 +257,7 @@ pub struct Snapshot {
     pub wave: VecDeque<f32>,
     /// Set once the microphone has delivered only digital silence for a while.
     pub no_sound: bool,
+    pub mic_lost: bool,
     pub saved: Option<Take>,
     /// What ended the recording before the person did.
     pub stopped: Option<Problem>,
@@ -272,6 +273,7 @@ impl Snapshot {
         self.blurred = other.blurred;
         self.wave.clone_from(&other.wave);
         self.no_sound = other.no_sound;
+        self.mic_lost = other.mic_lost;
         self.saved.clone_from(&other.saved);
         self.stopped = other.stopped;
         self.problem = other.problem;
