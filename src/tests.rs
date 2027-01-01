@@ -674,3 +674,35 @@ fn the_last_picture_stays_until_the_sound_ends() {
         .unwrap();
     assert!(output.status.success() && output.stdout.len() >= 2 * SAMPLE_RATE as usize);
 }
+
+#[test]
+fn the_returning_picture_does_not_fill_the_camera_gap() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut plan = cfg(Mode::Video);
+    plan.video_mic = true;
+    let size = plan.prefs.resolution.bytes();
+    let mut draft = Draft::new(dir.path(), plan).unwrap();
+    draft.frame(&bytes::Bytes::from(vec![0; size])).unwrap();
+    draft.audio(&vec![0; SAMPLE_RATE as usize * 2]).unwrap();
+    draft.frame(&bytes::Bytes::from(vec![255; size])).unwrap();
+    let take = draft.finish(None).unwrap();
+    assert!(take.problem.is_none());
+    let decoded = Command::new("/usr/bin/ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(take.path)
+        .args([
+            "-vf",
+            "scale=1:1",
+            "-pix_fmt",
+            "gray",
+            "-f",
+            "rawvideo",
+            "pipe:1",
+        ])
+        .output()
+        .unwrap();
+    assert!(decoded.status.success());
+    assert_eq!(decoded.stdout.len(), FPS as usize + 1);
+    assert!(decoded.stdout[..FPS as usize].iter().all(|v| *v < 20));
+    assert!(decoded.stdout[FPS as usize] > 230);
+}

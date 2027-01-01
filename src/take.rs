@@ -85,16 +85,6 @@ pub fn directory(mode: Mode) -> Result<PathBuf> {
         .ok_or(Problem::Storage)?;
     Ok(folder.join("Record"))
 }
-pub fn sync_count(frames: u64, samples: u64) -> u8 {
-    let target = samples.saturating_mul(FPS) / SAMPLE_RATE;
-    if frames > target + 2 {
-        0
-    } else if target > frames + 2 {
-        2
-    } else {
-        1
-    }
-}
 pub struct Draft {
     dir: TempDir,
     /// Tells a recording in progress from one that was left behind.
@@ -167,10 +157,9 @@ impl Draft {
     }
     pub fn frame(&mut self, pixels: &bytes::Bytes) -> Result<()> {
         let sink = self.video.as_mut().ok_or(Problem::Encoder)?;
-        // When recording two devices, follow captured PCM if their clocks
-        // diverge by more than two frames. Avoid long-take A/V drift.
         let needed = if self.plan.microphone() {
-            u64::from(sync_count(self.frames, self.samples))
+            let target = self.samples.saturating_mul(FPS) / SAMPLE_RATE;
+            (target + 1).saturating_sub(self.frames)
         } else {
             let (start, first) = *self
                 .silent_start
@@ -178,12 +167,14 @@ impl Draft {
             let elapsed = (start.elapsed().as_nanos() * u128::from(FPS) / 1_000_000_000) as u64;
             (first + elapsed + 1).saturating_sub(self.frames)
         };
-        if needed > 0 && self.plan.microphone() {
-            self.last = Some(pixels.clone());
-        }
-        for _ in 0..needed {
+        if needed > 0 {
+            for _ in 1..needed {
+                sink.frame(self.last.as_ref().unwrap_or(pixels))?;
+                self.frames += 1;
+            }
             sink.frame(pixels)?;
-            self.frames += 1
+            self.frames += 1;
+            self.last = Some(pixels.clone());
         }
         Ok(())
     }
